@@ -58,6 +58,33 @@
   function showMsg(id, text, ok) {
     var el = document.getElementById(id); if (!el) return;
     el.textContent = text; el.className = 'msg show ' + (ok ? 'ok' : 'err');
+    // Slide-in via CSS; auto-fade after 6s so the toast never sticks around.
+    if (el._fadeTimer) clearTimeout(el._fadeTimer);
+    el._fadeTimer = setTimeout(function () {
+      el.classList.add('msg-fade');
+      setTimeout(function () { el.className = 'msg ' + (ok ? 'ok' : 'err'); }, 500);
+    }, 6000);
+  }
+  // Balance count-up: animate smoothly from the last shown value.
+  var displayedBalance = null, balanceAnim = null;
+  function writeBalance(v) {
+    ['balance', 'balance2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(v); });
+  }
+  function setBalanceAnimated(target) {
+    var from = (displayedBalance === null) ? target : displayedBalance;
+    displayedBalance = target;
+    if (balanceAnim) cancelAnimationFrame(balanceAnim);
+    if (from === target) { writeBalance(target); return; }
+    var startTs = null;
+    function step(ts) {
+      if (startTs === null) startTs = ts;
+      var p = Math.min(1, (ts - startTs) / 500);
+      var eased = 1 - Math.pow(1 - p, 3);
+      writeBalance(from + (target - from) * eased);
+      if (p < 1) balanceAnim = requestAnimationFrame(step);
+      else { writeBalance(target); balanceAnim = null; }
+    }
+    balanceAnim = requestAnimationFrame(step);
   }
   function pushHistory(type, amount, status) {
     state.history.unshift({ date: new Date().toLocaleString(), type: type, amount: amount, status: status });
@@ -106,7 +133,7 @@
     var te = document.getElementById('todayEarned'); if (te) te.textContent = fmt(state.todayEarned || 0);
     var ep = document.getElementById('earnProgress');
     if (ep) ep.style.width = Math.min(100, (state.adsToday / CFG.dailyLimit) * 100) + '%';
-    ['balance', 'balance2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(state.balance); });
+    setBalanceAnimated(state.balance);
     ['adsToday', 'adsToday2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsToday; });
     ['adsHour', 'adsHour2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsHour; });
     var t = document.getElementById('totalAds'); if (t) t.textContent = state.totalAds;

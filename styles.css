@@ -721,3 +721,124 @@ h3 {
   background: rgba(255, 255, 255, 0.2);
   border: 1px solid #fff;
 }
+
+/* ============ POLISH v4 — pure CSS, no libraries, WebView-friendly ============ */
+/* 1. Balance card: stronger gradient + shine sweep + stronger glow */
+.balance-card {
+  background: linear-gradient(135deg, var(--brand-mid) 0%, var(--brand) 45%, var(--brand-deep) 100%);
+  box-shadow: 0 10px 24px rgba(127, 29, 29, 0.32);
+}
+.balance-card::before {
+  content: "";
+  position: absolute;
+  top: 0; left: -80%;
+  width: 60%; height: 100%;
+  background: linear-gradient(105deg, transparent, rgba(255,255,255,0.18), transparent);
+  transform: skewX(-20deg);
+  pointer-events: none;
+  animation: shineSweep 6s ease-in-out infinite;
+}
+@keyframes shineSweep {
+  0%, 55% { left: -80%; }
+  85%, 100% { left: 130%; }
+}
+.balance-card::after {
+  background: radial-gradient(circle, rgba(255,255,255,0.22) 0%, transparent 70%);
+}
+/* 2. Buttons: tap feedback + Watch Ad pulse glow */
+.btn, .btn-white, .btn-outline-white, .preset, .method, .icon-btn {
+  transition: transform 0.12s ease, box-shadow 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+.btn:active, .btn-white:active, .btn-outline-white:active,
+.preset:active, .method:active, .icon-btn:active {
+  transform: scale(0.97);
+}
+#watchAdBtn:not(:disabled) {
+  animation: pulseGlow 2.2s ease-in-out infinite;
+}
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+  50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+}
+/* 3. Menu grid + task cards: lift + icon pop */
+.menu-item {
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+.menu-item:hover, .menu-item:active {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 14px rgba(13, 27, 42, 0.10);
+}
+.menu-item:active .menu-icon {
+  transform: scale(1.12);
+}
+.menu-icon {
+  transition: transform 0.15s ease;
+}
+.task {
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+.task:active {
+  transform: translateY(-1px);
+}
+/* 4. Daily Bonus card: gold shimmer border + bolder claim button */
+.bonus-card {
+  animation: goldShimmer 3s ease-in-out infinite;
+}
+@keyframes goldShimmer {
+  0%, 100% { border-color: #e7b93c; box-shadow: 0 0 0 0 rgba(231, 185, 60, 0.25); }
+  50% { border-color: #f59e0b; box-shadow: 0 0 10px 0 rgba(231, 185, 60, 0.35); }
+}
+.bonus-card .btn {
+  font-weight: 800;
+}
+/* 5. Bottom tab bar: active dot indicator + smooth colour transition */
+nav.bottom button {
+  position: relative;
+  transition: color 0.2s ease;
+}
+nav.bottom button.active::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+/* 6. Progress bars + check-in cells: smooth transitions */
+.progress i {
+  transition: width 0.6s ease;
+}
+.day {
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.15s ease;
+}
+.day.today {
+  transform: scale(1.05);
+}
+/* 7. Toast/message: slide-in + auto-fade (fade handled in JS) */
+.msg.show {
+  animation: msgIn 0.3s ease;
+}
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.msg.msg-fade {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+/* 8. Truncated text: never cut off mid-word */
+.banner-slot, .notice, .card p, .card li, .muted, .task-body span {
+  overflow-wrap: break-word;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.5;
+}
+/* Respect users who prefer reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .balance-card::before, #watchAdBtn:not(:disabled), .bonus-card {
+    animation: none;
+  }
+}
