@@ -68,7 +68,7 @@
   // Balance count-up: animate smoothly from the last shown value.
   var displayedBalance = null, balanceAnim = null;
   function writeBalance(v) {
-    ['balance', 'balance2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(v); });
+    ['balance', 'balance2', 'profileBalance'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(v); });
   }
   function setBalanceAnimated(target) {
     var from = (displayedBalance === null) ? target : displayedBalance;
@@ -91,8 +91,16 @@
     state.history = state.history.slice(0, 50);
   }
 
-  // ---- screens ----
+  // ---- screens (each screen feels like its own page) ----
+  var currentScreen = 'home', lastScreen = 'home', goingBack = false;
+  window.goBack = function () {
+    goingBack = true;
+    showScreen(lastScreen && lastScreen !== currentScreen ? lastScreen : 'home');
+  };
   window.showScreen = function (name) {
+    if (!goingBack && name !== currentScreen) lastScreen = currentScreen;
+    goingBack = false;
+    currentScreen = name;
     document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
     var el = document.getElementById('screen-' + name);
     if (el) el.classList.add('active');
@@ -106,18 +114,21 @@
     if (name === 'tasks') maybeShowOfferwall();
   };
 
-  // ---- theme (red primary; cycles red -> green -> blue -> pink) ----
+  // ---- theme (red primary; picked in Settings, not on the Home page) ----
   var THEMES = ['red', 'green', 'blue', 'pink'];
   function applyTheme() {
     document.body.setAttribute('data-theme', THEMES.indexOf(state.theme) >= 0 ? state.theme : 'red');
+    document.querySelectorAll('.theme-opt').forEach(function (b) {
+      b.classList.toggle('selected', b.getAttribute('data-theme-pick') === state.theme);
+    });
   }
-  function toggleTheme() {
-    var i = THEMES.indexOf(state.theme);
-    state.theme = THEMES[(i + 1) % THEMES.length];
+  function setTheme(name) {
+    if (THEMES.indexOf(name) < 0) return;
+    state.theme = name;
     save(); applyTheme();
   }
-  ['themeBtn', 'themeBtn2'].forEach(function (id) {
-    var b = document.getElementById(id); if (b) b.addEventListener('click', toggleTheme);
+  document.querySelectorAll('.theme-opt').forEach(function (b) {
+    b.addEventListener('click', function () { setTheme(b.getAttribute('data-theme-pick')); });
   });
 
   // ---- render ----
@@ -129,7 +140,7 @@
     var idLine = document.getElementById('userIdLine');
     if (idLine) idLine.textContent = u.id ? ('Telegram ID: ' + u.id) : 'Telegram login';
     var gn = document.getElementById('greetName'); if (gn) gn.textContent = name;
-    var av = document.getElementById('avatarInitial'); if (av) av.textContent = (name || 'P').charAt(0).toUpperCase();
+    ['avatarInitial', 'profileAvatar'].forEach(function (id) { var av = document.getElementById(id); if (av) av.textContent = (name || 'P').charAt(0).toUpperCase(); });
     var te = document.getElementById('todayEarned'); if (te) te.textContent = fmt(state.todayEarned || 0);
     var ep = document.getElementById('earnProgress');
     if (ep) ep.style.width = Math.min(100, (state.adsToday / CFG.dailyLimit) * 100) + '%';
@@ -138,6 +149,7 @@
     ['adsHour', 'adsHour2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsHour; });
     var t = document.getElementById('totalAds'); if (t) t.textContent = state.totalAds;
     var rc = document.getElementById('refCount'); if (rc) rc.textContent = state.refCount;
+    var prc = document.getElementById('profileRefCount'); if (prc) prc.textContent = state.refCount;
     var al = document.getElementById('adsLeft'); if (al) al.textContent = Math.max(0, CFG.dailyLimit - state.adsToday);
     var wp = document.getElementById('withdrawProgress');
     if (wp) wp.style.width = Math.min(100, (state.balance / CFG.minWithdraw) * 100) + '%';
