@@ -1003,3 +1003,146 @@ nav.bottom button.active span {
   transform: translateY(-2px);
   filter: drop-shadow(0 2px 3px rgba(220, 38, 38, 0.30));
 }
+
+/* ============================================================
+   v8 — full A-to-Z audit rebuild: approved-design port
+   Tokens/components copied verbatim from
+   workspace/your_files/earning-app-ui-design/earning-app-ui-design.html
+   (red #dc2626/#ef4444/#7f1d1d, Baloo Da 2 + Hind Siliguri,
+   bg #eef2f5). v4/v7 polish (shine, pulse, tap feedback, count-up,
+   toast fade, 3D depth) is kept. These later rules win over the
+   older ones above at equal specificity.
+   ============================================================ */
+
+/* ---- header: approved appbar (avatar 40px, icon-btns, red dot) ---- */
+.avatar { width: 40px; height: 40px; font-size: 17px; }
+.top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.top-right { display: flex; align-items: center; gap: 8px; flex: none; }
+header.top { margin-bottom: 12px; }
+.top .who { flex: 1; min-width: 0; }
+.top .who small { display: block; color: #6f6a72; font-size: 11.5px; line-height: 1.3; }
+.top .who b { font-size: 15px; line-height: 1.3; display: block; font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; }
+.icon-btn { width: 38px; height: 38px; border-radius: 12px; background: #fff; border: 1px solid #e6e2e6; color: #2b272d; position: relative; flex: none; font-size: 18px; }
+.icon-btn .bdot { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; border: 1.5px solid #fff; }
+
+/* ---- notice: approved amber row (not a pink strip) ---- */
+.notice { background: #fff8e1; border: 1px solid #f0d48a; border-radius: 16px; padding: 9px 12px; font-size: 12.5px; font-weight: 700; color: #1f1d20; margin-bottom: 12px; }
+
+/* ---- balance card: approved padding; compact variant for Withdraw ---- */
+.balance-card { padding: 18px; }
+.balance-card .sub { display: flex; gap: 14px; font-size: 12.5px; opacity: .95; margin-top: 2px; flex-wrap: wrap; }
+.balance-card-sm { padding: 14px 16px; }
+.balance-card-sm .balance-amount { font-size: 26px; }
+
+/* ---- bonus: approved .bonus (cream, dashed gold, compact claim btn) ---- */
+.bonus-card { margin-top: 12px; background: #fff7e0; border: 1px dashed #e7b93c; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+.bonus-card .bonus-ic { font-size: 22px; flex: none; }
+.bonus-card .bonus-txt { flex: 1; min-width: 0; }
+.bonus-card b { font-size: 14px; display: block; line-height: 1.35; }
+.bonus-card small { color: #8a6d1f; font-size: 12px; display: block; }
+
+/* ---- claim button: approved .claim-btn ---- */
+.claim-btn { background: var(--brand); color: #fff; border: none; border-radius: 11px; padding: 9px 16px; font: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; min-height: 40px; white-space: nowrap; transition: transform 0.12s ease, box-shadow 0.2s ease, background-color 0.2s ease; }
+.claim-btn:disabled { background: #cfc8cf; color: #665f68; cursor: default; }
+.claim-btn.ghost { background: #f1eef1; color: var(--brand-deep); }
+.claim-btn:active, .go-btn:active, .chip:active { transform: scale(0.97); }
+
+/* ---- ad slot: approved .ad-slot ---- */
+.ad-slot { margin-top: 14px; border: 1.5px dashed #c4bcc4; border-radius: 14px; color: #847c86; text-align: center; padding: 12px; font-size: 12px; background: #f1eef1; }
+
+/* ---- section label + its text button: approved .sec-label ---- */
+.sec-label button { background: none; border: none; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; min-height: 32px; }
+.mini-label { font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-weight: 700; font-size: 12.5px; margin: 12px 0 2px; color: #211d22; }
+
+/* ---- row-item: approved (white card, icon tile, coloured amount) ---- */
+.row-item { background: #fff; border: 1px solid #eae6ea; border-radius: 16px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.row-item .ri { width: 42px; height: 42px; border-radius: 13px; background: var(--brand-soft); color: var(--brand-deep); display: flex; align-items: center; justify-content: center; flex: none; font-size: 20px; }
+.row-item .rt { flex: 1; min-width: 0; }
+.row-item .rt b { display: block; font-size: 14px; line-height: 1.35; }
+.row-item .rt small { color: #76707a; font-size: 12px; display: block; line-height: 1.4; }
+.row-item .amt2 { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.amt2.plus { color: var(--brand); }
+.amt2.minus { color: #b4452f; }
+
+/* ---- task-card: approved ---- */
+.task-card { background: #fff; border: 1px solid #eae6ea; border-radius: 18px; padding: 14px; margin-bottom: 12px; }
+.task-card .th { display: flex; gap: 12px; align-items: center; }
+.task-card .ti { width: 46px; height: 46px; border-radius: 14px; background: var(--brand-soft); color: var(--brand-deep); display: flex; align-items: center; justify-content: center; flex: none; font-size: 22px; }
+.task-card b { font-size: 14.5px; display: block; line-height: 1.35; }
+.task-card small { color: #76707a; font-size: 12.5px; display: block; }
+.task-card .reward { margin-left: auto; text-align: right; flex: none; }
+.task-card .reward b { color: var(--brand); font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-size: 17px; }
+.task-card .reward small { font-size: 11px; }
+.task-card .go-btn { width: 100%; background: var(--brand); color: #fff; border: none; border-radius: 12px; padding: 11px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; min-height: 44px; margin-top: 12px; transition: transform 0.12s ease, box-shadow 0.2s ease, background-color 0.2s ease; }
+.task-card .go-btn:disabled { background: #cfc8cf; color: #665f68; }
+
+/* ---- progress: approved 7px / #ece8ec ---- */
+.progress { height: 7px; background: #ece8ec; margin: 11px 0; }
+.progress i { border-radius: 99px; }
+
+/* ---- video box: approved — always visible, idle state included ---- */
+.video-box { display: flex; flex-direction: column; align-items: center; justify-content: center; background: #101418; border-radius: 20px; height: 210px; color: #e0dbe0; position: relative; overflow: hidden; padding: 0; margin: 12px 0; }
+.video-box.show { display: flex; }
+.video-box .play { width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.14); border: 1.5px solid rgba(255,255,255,.4); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.video-box .count { font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-size: 44px; font-weight: 800; color: #fff; line-height: 1; margin: 8px 0 0; }
+.video-box small { opacity: .75; margin-top: 6px; font-size: 12px; }
+.video-box .vprog { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--brand-mid); width: 0%; transition: width 1s linear; }
+
+/* ---- check-in days: claimed = BRAND (not green), today = white + brand border, day 7 = gold dashed ---- */
+.day { font-size: 11px; font-weight: 700; padding: 8px 2px; white-space: pre-line; line-height: 1.4; }
+.day.claimed { background: var(--brand); border-color: var(--brand); color: #fff; }
+.day.today { background: #fff; border: 1.5px solid var(--brand); }
+.day7 { background: #fff7e0 !important; border: 1.5px dashed #e7b93c !important; color: var(--ink); }
+.day7.claimed { background: var(--brand) !important; border: 1.5px solid var(--brand) !important; color: #fff; }
+
+/* ---- ref card + link box: approved ---- */
+.ref-card { background: linear-gradient(135deg, var(--brand-mid), var(--brand-deep)); color: #fff; border-radius: 20px; padding: 16px; }
+.ref-card .amt { font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-size: 24px; font-weight: 800; }
+.link-box { display: flex; gap: 8px; background: #fff; border: 1.5px solid #e0dbe0; border-radius: 13px; padding: 6px 6px 6px 12px; align-items: center; margin-top: 12px; }
+.link-box input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font-size: 12px; color: #4a454e; padding: 0; font-family: inherit; }
+.link-box button { background: var(--brand); color: #fff; border: none; border-radius: 9px; padding: 8px 14px; font: inherit; font-weight: 700; font-size: 12.5px; cursor: pointer; min-height: 38px; flex: none; }
+
+/* ---- podium: approved ---- */
+.podium { display: flex; align-items: flex-end; justify-content: center; gap: 12px; margin: 8px 0 14px; }
+.pod { text-align: center; width: 78px; }
+.pod .pav { width: 52px; height: 52px; border-radius: 50%; margin: 0 auto 4px; display: flex; align-items: center; justify-content: center; color: #fff; font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-weight: 800; font-size: 18px; }
+.pod .bar { border-radius: 10px 10px 0 0; margin-top: 6px; color: #fff; font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-weight: 800; padding-top: 5px; }
+.pod small { display: block; font-size: 11px; color: #665f68; line-height: 1.3; }
+.pod b { font-size: 12.5px; }
+
+/* ---- filter chips: approved history gallery ---- */
+.filter-chips { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; }
+.chip { background: #fff; border: 1px solid #e0dbe0; border-radius: 99px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer; color: var(--ink); font-family: inherit; transition: transform 0.12s ease, background-color 0.2s ease; }
+.chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+/* ---- status pills: approved ---- */
+.pill { display: inline-block; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 2px 10px; white-space: nowrap; text-align: center; line-height: 1.35; }
+.pill.go { background: var(--brand-soft); color: var(--brand-deep); }
+.pill.wait { background: #fef3c7; color: #92400e; }
+.pill.bad { background: #fde8e3; color: #b4452f; }
+
+/* ---- fields: approved ---- */
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 12.5px; font-weight: 600; color: #4a454e; margin-bottom: 5px; }
+.field input, .field select { width: 100%; border: 1.5px solid #e0dbe0; border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 14px; background: #fff; color: #1f1d20; min-height: 46px; }
+
+/* ---- presets: approved 3-col methods-style grid ---- */
+.preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 12px; }
+.preset { border: 1.5px solid #e0dbe0; background: #fff; border-radius: 13px; padding: 10px 4px; font-size: 12.5px; font-weight: 700; color: #2e2a30; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.preset.selected { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-deep); }
+
+/* ---- page header: approved appbar (rounded-square back btn + subtitle) ---- */
+.back-btn { border-radius: 11px; }
+.page-sub { display: block; color: #6f6a72; font-size: 11.5px; line-height: 1.3; }
+
+/* ---- empty state: approved ---- */
+.empty-state { text-align: center; padding: 26px 10px; }
+.empty-state b { font-size: 14px; display: block; margin-top: 6px; }
+.empty-state small { color: #76707a; font-size: 12px; display: block; margin-top: 4px; line-height: 1.5; }
+
+/* ---- bottom tab bar: approved padding ---- */
+nav.bottom { padding: 8px 6px 12px; }
+
+/* ---- withdraw methods: keep branded cards, approved spacing ---- */
+.method-grid { gap: 8px; }
+.method { border-radius: 13px; min-height: 52px; }

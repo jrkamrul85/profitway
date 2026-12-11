@@ -104,6 +104,12 @@
     document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
     var el = document.getElementById('screen-' + name);
     if (el) el.classList.add('active');
+    // Approved design: the Home header + notice live only on Home.
+    // Sub-screens show their own appbar (page-head) instead — no double header.
+    var top = document.querySelector('header.top');
+    if (top) top.style.display = (name === 'home') ? '' : 'none';
+    var hn = document.getElementById('homeNotice');
+    if (hn) hn.style.display = (name === 'home') ? '' : 'none';
     document.querySelectorAll('nav.bottom button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-screen') === name);
     });
@@ -116,11 +122,14 @@
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
   var THEMES = ['red', 'green', 'blue', 'pink'];
+  var THEME_NAMES = { red: 'লাল', green: 'সবুজ', blue: 'নীল', pink: 'পিংক' };
   function applyTheme() {
     document.body.setAttribute('data-theme', THEMES.indexOf(state.theme) >= 0 ? state.theme : 'red');
     document.querySelectorAll('.theme-opt').forEach(function (b) {
       b.classList.toggle('selected', b.getAttribute('data-theme-pick') === state.theme);
     });
+    var stn = document.getElementById('settingsThemeName');
+    if (stn) stn.textContent = THEME_NAMES[state.theme] || 'লাল';
   }
   function setTheme(name) {
     if (THEMES.indexOf(name) < 0) return;
@@ -151,21 +160,28 @@
     var rc = document.getElementById('refCount'); if (rc) rc.textContent = state.refCount;
     var prc = document.getElementById('profileRefCount'); if (prc) prc.textContent = state.refCount;
     var al = document.getElementById('adsLeft'); if (al) al.textContent = Math.max(0, CFG.dailyLimit - state.adsToday);
+    var ahl = document.getElementById('adHourLeft'); if (ahl) ahl.textContent = Math.max(0, CFG.hourlyLimit - state.adsHour);
     var wp = document.getElementById('withdrawProgress');
     if (wp) wp.style.width = Math.min(100, (state.balance / CFG.minWithdraw) * 100) + '%';
     var wp2 = document.getElementById('withdrawProgress2');
     if (wp2) wp2.style.width = Math.min(100, (state.balance / CFG.minWithdraw) * 100) + '%';
     var wh = document.getElementById('withdrawHint');
-    if (wh) wh.textContent = '৳' + fmt(state.balance) + ' / ৳' + CFG.minWithdraw + ' to withdraw';
-    var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd;
-    var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + CFG.rewardPerAd;
+    if (wh) {
+      var remain = Math.max(0, CFG.minWithdraw - state.balance);
+      wh.textContent = remain > 0
+        ? '৳' + fmt(state.balance) + ' / ৳' + CFG.minWithdraw + ' · উইথড্র করতে আরও ৳' + fmt(remain) + ' লাগবে'
+        : '৳' + fmt(state.balance) + ' · উইথড্র করা যাবে ✓';
+    }
+    // Approved design shows the reward RANGE, not the single server value.
+    var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳0.05–0.08';
+    var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳0.05–0.08';
     var pu = document.getElementById('profileUser'); if (pu) pu.textContent = u.username ? '@' + u.username : '—';
     var pi = document.getElementById('profileId'); if (pi) pi.textContent = u.id || '—';
     var pa = document.getElementById('profileAds'); if (pa) pa.textContent = state.totalAds;
-    var pc = document.getElementById('profileCountry'); if (pc) pc.textContent = state.country || '— (set by server from IP/Telegram)';
+    var pc = document.getElementById('profileCountry'); if (pc) pc.textContent = state.country || '—';
     var lvl = levelFor(state.totalAds);
-    var lb = document.getElementById('levelBadge'); if (lb) lb.textContent = 'Level ' + lvl.level + ' · ' + lvl.name;
-    var pl = document.getElementById('profileLevel'); if (pl) pl.textContent = 'Level ' + lvl.level + ' · ' + lvl.name;
+    var lb = document.getElementById('levelBadge'); if (lb) lb.textContent = 'লেভেল ' + lvl.level + ' · ' + lvl.name;
+    var pl = document.getElementById('profileLevel'); if (pl) pl.textContent = 'লেভেল ' + lvl.level + ' · ' + lvl.name;
     var refLink = document.getElementById('refLink');
     if (refLink) refLink.value = 'https://t.me/ProfitWayBD_Bot?start=' + (u.id || 'REF');
     var rt = document.getElementById('refTotal'); if (rt) rt.textContent = state.refCount;
@@ -175,52 +191,87 @@
     if (rp) rp.style.width = Math.min(100, (state.totalAds / CFG.referralVerifyAds) * 100) + '%';
     var rh = document.getElementById('refHint');
     if (rh) rh.textContent = state.totalAds >= CFG.referralVerifyAds
-      ? 'You have watched 100+ ads — your referrer (if any) is now earning 5% from you.'
-      : 'Watch ' + Math.max(0, CFG.referralVerifyAds - state.totalAds) + ' more ads to unlock referral earnings for your referrer.';
+      ? 'আপনি ১০০+ অ্যাড দেখেছেন — আপনার রেফারার (যদি থাকে) এখন আপনার আয়ের ৫% পাচ্ছেন।'
+      : 'আরও ' + Math.max(0, CFG.referralVerifyAds - state.totalAds) + 'টি অ্যাড দেখলে আপনার রেফারার আপনার আয়ের ৫% পেতে শুরু করবেন।';
     renderCheckin(); renderHistory(); renderTgBadge();
   }
   function renderCheckin() {
     var wrap = document.getElementById('checkinDays'); if (!wrap) return;
     var today = new Date().toDateString();
     wrap.innerHTML = '';
+    var bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭'];
     for (var i = 0; i < 7; i++) {
       var d = document.createElement('div');
       d.className = 'day' + (state.checkins.indexOf(today) >= 0 && i === state.checkins.length - 1 ? ' today' : '');
+      if (i === 6) d.classList.add('day7');
       if (i < state.checkins.length) d.classList.add('claimed');
-      d.textContent = 'Day ' + (i + 1) + '\n৳' + CFG.checkinRewards[i];
+      // Approved design: Bengali day label, ✓ when claimed, reward otherwise.
+      d.textContent = 'দিন ' + bn[i + 1] + '\n' + (i < state.checkins.length ? '✓' : '৳' + CFG.checkinRewards[i]);
       wrap.appendChild(d);
     }
+    // Approved stat-row: current streak + this week's check-in earnings.
+    var streak = document.getElementById('checkinStreak');
+    if (streak) streak.textContent = String(state.checkins.length).replace(/\d/g, function (d) { return '০১২৩৪৫৬৭৮৯'[d]; }) + ' দিন';
+    var week = document.getElementById('checkinWeekEarned');
+    if (week) {
+      var sum = 0;
+      for (var j = 0; j < state.checkins.length && j < 7; j++) sum += CFG.checkinRewards[j];
+      week.textContent = '৳' + sum.toFixed(2);
+    }
+  }
+  // History filter (approved chips: সব / আয় / উইথড্র / রেফার).
+  var histFilter = 'all';
+  function histIcon(type) {
+    if (type.indexOf('Ad reward') === 0) return '▶';
+    if (type.indexOf('Channel join') === 0) return '📣';
+    if (type.indexOf('Web visit') === 0) return '🌐';
+    if (type.indexOf('Check-in') === 0) return '🎁';
+    if (type.indexOf('Mission') === 0) return '🎯';
+    if (type.indexOf('OfferWall') === 0) return '🎁';
+    if (type.indexOf('Withdraw') === 0) return '💸';
+    if (type.indexOf('Refer') === 0) return '👥';
+    return '🧾';
+  }
+  function histPasses(h) {
+    if (histFilter === 'income') return h.amount > 0 && h.type.indexOf('Withdraw') !== 0;
+    if (histFilter === 'withdraw') return h.type.indexOf('Withdraw') === 0;
+    if (histFilter === 'refer') return h.type.indexOf('Refer') === 0;
+    return true;
+  }
+  function histRow(h) {
+    var cls = h.amount >= 0 ? 'plus' : 'minus';
+    var sign = h.amount >= 0 ? '+' : '−';
+    return '<div class="row-item"><div class="ri">' + histIcon(h.type) + '</div><div class="rt"><b>' + h.type + '</b><small>' + h.date + ' · ' + h.status + '</small></div><span class="amt2 ' + cls + '">' + sign + '৳' + fmt(Math.abs(h.amount)) + '</span></div>';
   }
   function renderHistory() {
     var body = document.getElementById('historyBody');
     if (body) {
-      if (!state.history.length) { body.innerHTML = '<tr><td colspan="4" class="muted">No history yet.</td></tr>'; }
-      else {
-        body.innerHTML = state.history.map(function (h) {
-          return '<tr><td>' + h.date + '</td><td>' + h.type + '</td><td>৳' + fmt(h.amount) + '</td><td>' + h.status + '</td></tr>';
-        }).join('');
+      var list = state.history.filter(histPasses);
+      if (!list.length) {
+        body.innerHTML = '<div class="empty-state"><div style="font-size:34px;">📭</div><b>এখনো কোনো লেনদেন নেই</b><small>অ্যাড দেখলেই আপনার আয় এখানে দেখা যাবে।</small></div>';
+      } else {
+        body.innerHTML = list.map(histRow).join('');
       }
     }
-    // Home "সাম্প্রতিক কার্যক্রম" — latest 5 entries.
+    // Home "সাম্প্রতিক কার্যকলাপ" — latest 5 entries, approved row-items.
     var recent = document.getElementById('recentActivity');
     if (recent) {
       if (!state.history.length) { recent.innerHTML = '<p class="muted">No activity yet.</p>'; }
       else {
-        recent.innerHTML = state.history.slice(0, 5).map(function (h) {
-          var cls = h.amount >= 0 ? 'pos' : 'neg';
-          var sign = h.amount >= 0 ? '+' : '';
-          return '<div class="activity-row"><div><b>' + h.type + '</b><br><span class="muted">' + h.date + ' · ' + h.status + '</span></div><span class="amt ' + cls + '">' + sign + '৳' + fmt(h.amount) + '</span></div>';
-        }).join('');
+        recent.innerHTML = state.history.slice(0, 5).map(histRow).join('');
       }
     }
-    // Withdraw screen history — withdraw rows only.
+    // Withdraw screen history — withdraw rows only, with status pills.
     var wd = document.getElementById('wdHistory');
     if (wd) {
       var wds = state.history.filter(function (h) { return h.type.indexOf('Withdraw') === 0; });
       if (!wds.length) { wd.innerHTML = '<p class="muted">No withdrawals yet.</p>'; }
       else {
         wd.innerHTML = wds.slice(0, 5).map(function (h) {
-          return '<div class="activity-row"><div><b>' + h.type + '</b><br><span class="muted">' + h.date + '</span></div><span class="amt neg">৳' + fmt(Math.abs(h.amount)) + ' · ' + h.status + '</span></div>';
+          var pill = (h.status === 'Paid' || h.status === 'Credited') ? '<span class="pill go">Paid ✓</span>'
+            : (h.status === 'Rejected') ? '<span class="pill bad">Rejected</span>'
+            : '<span class="pill wait">Pending</span>';
+          return '<div class="row-item"><div class="ri">💸</div><div class="rt"><b>' + h.type + '</b><small>' + h.date + '</small></div>' + pill + '</div>';
         }).join('');
       }
     }
@@ -255,10 +306,12 @@
   // ---- daily missions ----
   function missionRows(missions) {
     return missions.map(function (m) {
-      var btn = m.claimed ? '<button class="btn small ghost" disabled>Claimed ✓</button>'
-        : m.done ? '<button class="btn small" onclick="claimMission(\'' + m.key + '\')">Claim ৳' + m.bonus.toFixed(2) + '</button>'
-        : '<button class="btn small ghost" disabled>' + Math.max(0, m.ads - (m.adsToday || 0)) + ' ads to go</button>';
-      return '<div class="task"><div><b>' + m.label + '</b><br><span class="muted">' + m.ads + ' ads today &middot; bonus ৳' + m.bonus.toFixed(2) + '</span></div><div>' + btn + '</div></div>';
+      var done = m.adsToday || 0;
+      var pct = Math.min(100, Math.round((done / m.ads) * 100));
+      var btn = m.claimed ? '<button type="button" class="go-btn" disabled>Claimed ✓</button>'
+        : m.done ? '<button type="button" class="go-btn" onclick="claimMission(\'' + m.key + '\')">Claim ৳' + m.bonus.toFixed(2) + '</button>'
+        : '<button type="button" class="go-btn" disabled>' + Math.max(0, m.ads - done) + 'টি অ্যাড বাকি</button>';
+      return '<div class="task-card"><div class="th"><div class="ti">🎯</div><div><b>' + m.label + '</b><small>আজ ' + m.ads + 'টি অ্যাড · বোনাস ৳' + m.bonus.toFixed(2) + '</small></div><div class="reward"><b>৳' + m.bonus.toFixed(2) + '</b><small>বোনাস</small></div></div><div class="progress"><i style="width:' + pct + '%"></i></div>' + btn + '</div>';
     }).join('');
   }
   window.loadMissions = function () {
@@ -311,20 +364,39 @@
     }).catch(function () { showMsg('missionMsg', '❌ Claim failed (server unreachable). No reward given.', false); });
   };
 
-  // ---- leaderboard (weekly, read-only) ----
+  // ---- leaderboard (weekly, read-only) — approved podium + row-items ----
   window.loadLeaderboard = function () {
+    var podium = document.getElementById('leaderboardPodium');
     var body = document.getElementById('leaderboardBody'); if (!body) return;
+    function emptyState(msg) {
+      if (podium) podium.innerHTML = '';
+      body.innerHTML = '<div class="empty-state"><div style="font-size:34px;">🏆</div><b>এখনো কোনো অ্যাড হয়নি</b><small>' + msg + '</small></div>';
+    }
     if (!CFG.apiBase) {
-      body.innerHTML = '<tr><td colspan="5" class="muted">Demo mode — connect the server to see the live weekly board.</td></tr>';
+      emptyState('সার্ভার কানেক্ট করলেই লাইভ সাপ্তাহিক বোর্ড দেখা যাবে।');
       return;
     }
     fetch(CFG.apiBase + '/leaderboard').then(function (r) { return r.json(); }).then(function (d) {
-      if (!d.enabled || !d.board || !d.board.length) { body.innerHTML = '<tr><td colspan="5" class="muted">No ads this week yet.</td></tr>'; return; }
+      if (!d.enabled || !d.board || !d.board.length) { emptyState('এই সপ্তাহে এখনো কোনো অ্যাড হয়নি।'); return; }
+      var top = d.board.slice(0, 3);
+      var heights = { 1: '96px', 2: '76px', 3: '60px' };
+      var colors = { 1: '#d97706', 2: '#94a3b8', 3: '#b45309' };
+      // Approved podium: 2nd left, 1st centre (tallest), 3rd right.
+      var order = [top[1], top[0], top[2]].filter(function (x) { return !!x; });
+      if (podium) {
+        podium.innerHTML = order.map(function (row) {
+          var initial = (row.name || '?').charAt(0).toUpperCase();
+          var rank = row.rank;
+          return '<div class="pod"><div class="pav" style="background:' + (colors[rank] || '#94a3b8') + '">' + initial + '</div><b>' + (row.name || '—') + '</b><small>' + row.ads + ' অ্যাড</small><div class="bar" style="height:' + (heights[rank] || '60px') + ';background:' + (colors[rank] || '#94a3b8') + '">' + rank + '</div></div>';
+        }).join('');
+      }
       body.innerHTML = d.board.map(function (row) {
-        return '<tr><td><b>' + row.rank + '</b></td><td>' + row.name + (row.username ? ' <span class="muted">@' + row.username + '</span>' : '') + '</td><td>' + (row.country || '—') + '</td><td>' + row.ads + '</td><td>' + row.level + '</td></tr>';
+        var initial = (row.name || '?').charAt(0).toUpperCase();
+        var self = row.is_self || row.self;
+        return '<div class="row-item"' + (self ? ' style="border-color:var(--brand);background:var(--brand-soft);"' : '') + '><div class="ri"><b>#' + row.rank + '</b></div><div class="rt"><b>' + row.name + (row.username ? ' <span style="color:#76707a;font-weight:400;">@' + row.username + '</span>' : '') + '</b><small>' + (row.country || '—') + ' · লেভেল ' + row.level + '</small></div><span class="amt2">' + row.ads + ' অ্যাড</span></div>';
       }).join('');
       if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 Admin prize enabled this week: ৳' + d.prize_amount + ' for the top user (paid manually by admin).', true);
-    }).catch(function () { body.innerHTML = '<tr><td colspan="5" class="muted">Could not load leaderboard.</td></tr>'; });
+    }).catch(function () { emptyState('লিডারবোর্ড লোড করা যায়নি।'); });
   };
 
   // ---- Gigapub OfferWall (button only when offers exist) ----
@@ -403,14 +475,17 @@
     // Dark video box + 15s countdown while the ad plays.
     var adBox = document.getElementById('adVideoBox');
     var adCount = document.getElementById('adCountdown');
+    var adBar = document.getElementById('adBar');
     var adTimer = null;
     if (adBox) adBox.classList.add('show');
+    if (adBar) adBar.style.width = '0%';
     if (adCount) {
       var secs = 15;
       adCount.textContent = secs;
       adTimer = setInterval(function () {
         secs--;
         if (adCount) adCount.textContent = Math.max(0, secs);
+        if (adBar) adBar.style.width = ((15 - Math.max(0, secs)) / 15 * 100) + '%';
         if (secs <= 0) clearInterval(adTimer);
       }, 1000);
     }
@@ -525,10 +600,11 @@
       if (left <= 0) {
         clearInterval(iv);
         state.webTaskDone = true;
-        addBalance(0.5);
-        pushHistory('Web visit task', 0.5, 'Credited');
+        // Approved design rate: ৳0.30 per web visit (was ৳0.50).
+        addBalance(0.3);
+        pushHistory('Web visit task', 0.3, 'Credited');
         save(); render();
-        showMsg('webMsg', '✅ Web visit completed! ৳0.50 credited.', true);
+        showMsg('webMsg', '✅ Web visit completed! ৳0.30 credited.', true);
       }
     }, 1000);
   });
@@ -554,11 +630,19 @@
     });
   });
 
-  // ---- bell: show/hide the home notice ----
+  // ---- history filter chips (approved: সব / আয় / উইথড্র / রেফার) ----
+  document.querySelectorAll('#histChips .chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      histFilter = chip.getAttribute('data-filter') || 'all';
+      document.querySelectorAll('#histChips .chip').forEach(function (c) { c.classList.toggle('on', c === chip); });
+      renderHistory();
+    });
+  });
+
+  // ---- bell: open the Notifications screen (approved appbar bell) ----
   var bellBtn = document.getElementById('bellBtn');
   if (bellBtn) bellBtn.addEventListener('click', function () {
-    var n = document.getElementById('homeNotice');
-    if (n) n.style.display = (n.style.display === 'none') ? '' : 'none';
+    showScreen('notif');
   });
 
   // ---- withdraw ----
