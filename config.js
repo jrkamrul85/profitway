@@ -7,10 +7,9 @@
 window.PROFITWAY_CONFIG = {
   appName: 'ProfitWay',
   botUsername: '@ProfitWayBD_Bot',
-  // TODO (Kamrul): paste your Gigapub Project ID here (from partner.giga.pub).
-  // Until then the app runs in DEMO mode: ads show a demo dialog and no
-  // real reward is credited.
-  gigapubProjectId: 'YOUR_GIGAPUB_PROJECT_ID',
+  // Gigapub Project ID from partner.giga.pub (Kamrul, 2026-12-11 22:42):
+  // script https://ad.gigapub.tech/script?id=6309
+  gigapubProjectId: '6309',
   // TODO: URL of the bot/server in profitway/bot/server (e.g. https://your-api.example.com)
   // Leave '' to run in local/demo mode (data stored in this device only).
   apiBase: '',
