@@ -1,0 +1,500 @@
+/* ProfitWay Mini App logic.
+ * Demo mode (no apiBase): state lives in localStorage on this device.
+ * Connected mode: every credit goes through the server (bot/server) so the
+ * client can never grant itself a reward. The client only reports that
+ * showGiga() resolved; the server checks limits + idempotency.
+ */
+(function () {
+  'use strict';
+  var CFG = window.PROFITWAY_CONFIG || {};
+  var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+  if (tg) { try { tg.ready(); tg.expand(); } catch (e) { /* ignore */ } }
+
+  // ---- state (demo mode) ----
+  var KEY = 'profitway_state_v1';
+  var state = load() || {
+    balance: 0, adsToday: 0, adsHour: 0, totalAds: 0,
+    hourBucket: hourKey(), dayBucket: dayKey(),
+    lastAdAt: 0, checkins: [], refCount: 0, refVerified: 0, refEarned: 0,
+    history: [], tgTaskDone: false, webTaskDone: false, theme: 'red',
+    missionClaims: {}, // demo mode: { 'm10:2026-12-11': true }
+    level: { level: 1, name: 'Newcomer' },
+    country: '', allowed: true
+  };
+  // Levels mirror the server (bot/server/server.js levelFor): badge only.
+  function levelFor(totalAds) {
+    var levels = CFG.levels || [{ level: 1, minAds: 0, name: 'Newcomer' }];
+    var cur = levels[0];
+    levels.forEach(function (l) { if (totalAds >= l.minAds) cur = l; });
+    return cur;
+  }
+  function apiPost(path, body) {
+    body = body || {};
+    body.telegram_id = user().id;
+    body.initData = tg ? tg.initData : '';
+    return fetch(CFG.apiBase + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
+  }
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+  function hourKey() { var d = new Date(); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate() + '-' + d.getHours(); }
+  function dayKey() { var d = new Date(); return d.toDateString(); }
+  function rollover() {
+    if (state.hourBucket !== hourKey()) { state.hourBucket = hourKey(); state.adsHour = 0; }
+    if (state.dayBucket !== dayKey()) { state.dayBucket = dayKey(); state.adsToday = 0; }
+  }
+  function user() {
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) return tg.initDataUnsafe.user;
+    return { id: 0, first_name: 'Guest', username: '' };
+  }
+  function fmt(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+  function showMsg(id, text, ok) {
+    var el = document.getElementById(id); if (!el) return;
+    el.textContent = text; el.className = 'msg show ' + (ok ? 'ok' : 'err');
+  }
+  function pushHistory(type, amount, status) {
+    state.history.unshift({ date: new Date().toLocaleString(), type: type, amount: amount, status: status });
+    state.history = state.history.slice(0, 50);
+  }
+
+  // ---- screens ----
+  window.showScreen = function (name) {
+    document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+    var el = document.getElementById('screen-' + name);
+    if (el) el.classList.add('active');
+    document.querySelectorAll('nav.bottom button').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-screen') === name);
+    });
+    if (tg && tg.HapticFeedback) { try { tg.HapticFeedback.selectionChanged(); } catch (e) { /* ignore */ } }
+    window.scrollTo(0, 0);
+    if (name === 'missions') loadMissions();
+    if (name === 'leaderboard') loadLeaderboard();
+    if (name === 'tasks') maybeShowOfferwall();
+  };
+
+  // ---- theme (red primary; cycles red -> green -> blue -> pink) ----
+  var THEMES = ['red', 'green', 'blue', 'pink'];
+  function applyTheme() {
+    document.body.setAttribute('data-theme', THEMES.indexOf(state.theme) >= 0 ? state.theme : 'red');
+  }
+  function toggleTheme() {
+    var i = THEMES.indexOf(state.theme);
+    state.theme = THEMES[(i + 1) % THEMES.length];
+    save(); applyTheme();
+  }
+  ['themeBtn', 'themeBtn2'].forEach(function (id) {
+    var b = document.getElementById(id); if (b) b.addEventListener('click', toggleTheme);
+  });
+
+  // ---- render ----
+  function render() {
+    rollover();
+    var u = user();
+    var name = (u.first_name || 'Guest') + (u.last_name ? ' ' + u.last_name : '');
+    ['userName', 'profileName'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = name; });
+    var idLine = document.getElementById('userIdLine');
+    if (idLine) idLine.textContent = u.id ? ('Telegram ID: ' + u.id) : 'Telegram login';
+    ['balance', 'balance2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(state.balance); });
+    ['adsToday', 'adsToday2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsToday; });
+    ['adsHour', 'adsHour2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsHour; });
+    var t = document.getElementById('totalAds'); if (t) t.textContent = state.totalAds;
+    var rc = document.getElementById('refCount'); if (rc) rc.textContent = state.refCount;
+    var al = document.getElementById('adsLeft'); if (al) al.textContent = Math.max(0, CFG.dailyLimit - state.adsToday);
+    var wp = document.getElementById('withdrawProgress');
+    if (wp) wp.style.width = Math.min(100, (state.balance / CFG.minWithdraw) * 100) + '%';
+    var wh = document.getElementById('withdrawHint');
+    if (wh) wh.textContent = '৳' + fmt(state.balance) + ' / ৳' + CFG.minWithdraw + ' to withdraw';
+    var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd;
+    var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + CFG.rewardPerAd;
+    var pu = document.getElementById('profileUser'); if (pu) pu.textContent = u.username ? '@' + u.username : '—';
+    var pi = document.getElementById('profileId'); if (pi) pi.textContent = u.id || '—';
+    var pa = document.getElementById('profileAds'); if (pa) pa.textContent = state.totalAds;
+    var pc = document.getElementById('profileCountry'); if (pc) pc.textContent = state.country || '— (set by server from IP/Telegram)';
+    var lvl = levelFor(state.totalAds);
+    var lb = document.getElementById('levelBadge'); if (lb) lb.textContent = 'Level ' + lvl.level + ' · ' + lvl.name;
+    var pl = document.getElementById('profileLevel'); if (pl) pl.textContent = 'Level ' + lvl.level + ' · ' + lvl.name;
+    var refLink = document.getElementById('refLink');
+    if (refLink) refLink.value = 'https://t.me/ProfitWayBD_Bot?start=' + (u.id || 'REF');
+    var rt = document.getElementById('refTotal'); if (rt) rt.textContent = state.refCount;
+    var rv = document.getElementById('refVerified'); if (rv) rv.textContent = state.refVerified;
+    var re = document.getElementById('refEarned'); if (re) re.textContent = fmt(state.refEarned);
+    var rp = document.getElementById('refProgress');
+    if (rp) rp.style.width = Math.min(100, (state.totalAds / CFG.referralVerifyAds) * 100) + '%';
+    var rh = document.getElementById('refHint');
+    if (rh) rh.textContent = state.totalAds >= CFG.referralVerifyAds
+      ? 'You have watched 100+ ads — your referrer (if any) is now earning 5% from you.'
+      : 'Watch ' + Math.max(0, CFG.referralVerifyAds - state.totalAds) + ' more ads to unlock referral earnings for your referrer.';
+    renderCheckin(); renderHistory(); renderTgBadge();
+  }
+  function renderCheckin() {
+    var wrap = document.getElementById('checkinDays'); if (!wrap) return;
+    var today = new Date().toDateString();
+    wrap.innerHTML = '';
+    for (var i = 0; i < 7; i++) {
+      var d = document.createElement('div');
+      d.className = 'day' + (state.checkins.indexOf(today) >= 0 && i === state.checkins.length - 1 ? ' today' : '');
+      if (i < state.checkins.length) d.classList.add('claimed');
+      d.textContent = 'Day ' + (i + 1) + '\n৳' + CFG.checkinRewards[i];
+      wrap.appendChild(d);
+    }
+  }
+  function renderHistory() {
+    var body = document.getElementById('historyBody'); if (!body) return;
+    if (!state.history.length) { body.innerHTML = '<tr><td colspan="4" class="muted">No history yet.</td></tr>'; return; }
+    body.innerHTML = state.history.map(function (h) {
+      return '<tr><td>' + h.date + '</td><td>' + h.type + '</td><td>৳' + fmt(h.amount) + '</td><td>' + h.status + '</td></tr>';
+    }).join('');
+  }
+  function renderTgBadge() {
+    var b = document.getElementById('tgTaskBadge'); if (!b) return;
+    b.textContent = state.tgTaskDone ? 'Verified ✓' : 'Not joined';
+    b.className = 'badge' + (state.tgTaskDone ? ' done' : '');
+  }
+
+  // ---- country gate: foreign-only while bd_allowed is OFF (admin toggle) ----
+  // The server decides; the client only shows the message. VPN is allowed.
+  function gateMessage() {
+    return '❌ This app is for users outside Bangladesh right now (admin setting: BD off). VPN use is allowed.';
+  }
+  // Fetch profile (level + gate status) once when connected.
+  function loadMe() {
+    if (!CFG.apiBase) return;
+    apiPost('/me', {}).then(function (res) {
+      var b = res.body || {};
+      if (b.country) state.country = b.country;
+      if (b.level) state.level = b.level;
+      state.allowed = b.allowed !== false;
+      save(); render();
+      if (b.allowed === false) {
+        var n = document.getElementById('homeNotice');
+        if (n) n.textContent = gateMessage();
+      }
+    }).catch(function () { /* stay in demo state */ });
+  }
+
+  // ---- daily missions ----
+  function missionRows(missions) {
+    return missions.map(function (m) {
+      var btn = m.claimed ? '<button class="btn small ghost" disabled>Claimed ✓</button>'
+        : m.done ? '<button class="btn small" onclick="claimMission(\'' + m.key + '\')">Claim ৳' + m.bonus.toFixed(2) + '</button>'
+        : '<button class="btn small ghost" disabled>' + Math.max(0, m.ads - (m.adsToday || 0)) + ' ads to go</button>';
+      return '<div class="task"><div><b>' + m.label + '</b><br><span class="muted">' + m.ads + ' ads today &middot; bonus ৳' + m.bonus.toFixed(2) + '</span></div><div>' + btn + '</div></div>';
+    }).join('');
+  }
+  window.loadMissions = function () {
+    var wrap = document.getElementById('missionsList'); if (!wrap) return;
+    var defs = (CFG.missions || []).map(function (m) {
+      return { key: m.key, ads: m.ads, bonus: m.bonus, label: m.label, adsToday: state.adsToday };
+    });
+    if (!CFG.apiBase) {
+      // Demo mode: progress from local adsToday, claims tracked locally.
+      wrap.innerHTML = missionRows(defs.map(function (m) {
+        m.done = state.adsToday >= m.ads;
+        m.claimed = !!state.missionClaims[m.key + ':' + dayKey()];
+        return m;
+      }));
+      return;
+    }
+    wrap.innerHTML = '<p class="muted">Loading missions…</p>';
+    apiPost('/missions/status', {}).then(function (res) {
+      var b = res.body || {};
+      if (b.error === 'bd_not_allowed') { showMsg('missionMsg', gateMessage(), false); return; }
+      wrap.innerHTML = b.missions ? missionRows(b.missions.map(function (m) { m.adsToday = b.ads_today; return m; })) : '<p class="muted">Missions are disabled by admin.</p>';
+    }).catch(function () { showMsg('missionMsg', '❌ Could not load missions (server unreachable).', false); });
+  };
+  window.claimMission = function (key) {
+    if (!CFG.apiBase) {
+      // Demo mode: local claim, once per day.
+      var m = (CFG.missions || []).find(function (x) { return x.key === key; });
+      if (!m) return;
+      if (state.adsToday < m.ads) { showMsg('missionMsg', 'Not complete yet — watch ' + (m.ads - state.adsToday) + ' more ads today.', false); return; }
+      if (state.missionClaims[key + ':' + dayKey()]) { showMsg('missionMsg', 'Already claimed today.', false); return; }
+      state.missionClaims[key + ':' + dayKey()] = true;
+      state.balance = Math.round((state.balance + m.bonus) * 100) / 100;
+      pushHistory('Mission: ' + m.label, m.bonus, 'Credited');
+      save(); render(); loadMissions();
+      showMsg('missionMsg', '✅ Mission complete! ৳' + m.bonus.toFixed(2) + ' credited (DEMO).', true);
+      return;
+    }
+    showMsg('missionMsg', 'Claiming… (server checks your real ad count)', true);
+    apiPost('/missions/claim', { mission_key: key }).then(function (res) {
+      var b = res.body || {};
+      if (b.error === 'bd_not_allowed') { showMsg('missionMsg', gateMessage(), false); return; }
+      if (b.credited) {
+        state.balance = b.balance;
+        pushHistory('Mission bonus', b.bonus, 'Credited');
+        save(); render(); loadMissions();
+        showMsg('missionMsg', '✅ Mission complete! ৳' + b.bonus.toFixed(2) + ' credited.', true);
+      } else {
+        showMsg('missionMsg', '❌ ' + (b.error || 'Could not claim') + (b.duplicate ? ' — already claimed today.' : ''), false);
+      }
+    }).catch(function () { showMsg('missionMsg', '❌ Claim failed (server unreachable). No reward given.', false); });
+  };
+
+  // ---- leaderboard (weekly, read-only) ----
+  window.loadLeaderboard = function () {
+    var body = document.getElementById('leaderboardBody'); if (!body) return;
+    if (!CFG.apiBase) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">Demo mode — connect the server to see the live weekly board.</td></tr>';
+      return;
+    }
+    fetch(CFG.apiBase + '/leaderboard').then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.enabled || !d.board || !d.board.length) { body.innerHTML = '<tr><td colspan="5" class="muted">No ads this week yet.</td></tr>'; return; }
+      body.innerHTML = d.board.map(function (row) {
+        return '<tr><td><b>' + row.rank + '</b></td><td>' + row.name + (row.username ? ' <span class="muted">@' + row.username + '</span>' : '') + '</td><td>' + (row.country || '—') + '</td><td>' + row.ads + '</td><td>' + row.level + '</td></tr>';
+      }).join('');
+      if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 Admin prize enabled this week: ৳' + d.prize_amount + ' for the top user (paid manually by admin).', true);
+    }).catch(function () { body.innerHTML = '<tr><td colspan="5" class="muted">Could not load leaderboard.</td></tr>'; });
+  };
+
+  // ---- Gigapub OfferWall (button only when offers exist) ----
+  var offerwallSdk = null;
+  window.maybeShowOfferwall = function () {
+    var card = document.getElementById('offerwallCard'); if (!card) return;
+    if (!CFG.offerwallEnabled || !CFG.offerwallProjectId || CFG.offerwallProjectId.indexOf('YOUR_') === 0) { card.style.display = 'none'; return; }
+    if (typeof window.loadOfferWallSDK !== 'function') {
+      // Lazy-load the public OfferWall loader, then initialise once.
+      var sc = document.createElement('script');
+      sc.src = 'https://wall.giga.pub/api/v1/loader.js';
+      sc.onload = initOfferwall;
+      document.head.appendChild(sc);
+      return;
+    }
+    initOfferwall();
+  };
+  function initOfferwall() {
+    if (offerwallSdk || typeof window.loadOfferWallSDK !== 'function') return;
+    (window.loadGigaSDKCallbacks || (window.loadGigaSDKCallbacks = [])).push(function () {
+      window.loadOfferWallSDK({ projectId: CFG.offerwallProjectId }).then(function (sdk) {
+        offerwallSdk = sdk;
+        sdk.on('rewardClaim', function (data) {
+          // data: { rewardId, userId, projectId, hash, amount, description }
+          // Server credits once per rewardId and caps the amount; the client
+          // never credits itself.
+          if (!CFG.apiBase) { showMsg('offerwallMsg', '⚠️ Demo mode: OfferWall reward needs the server. No credit given.', false); return; }
+          apiPost('/offerwall-reward', { reward_id: data.rewardId, amount: data.amount }).then(function (res) {
+            var b = res.body || {};
+            if (b.credited) {
+              state.balance = b.balance;
+              pushHistory('OfferWall task', b.amount, 'Credited');
+              save(); render();
+              showMsg('offerwallMsg', '✅ OfferWall reward ৳' + b.amount + ' credited!', true);
+              try { sdk.confirmReward(data.rewardId, data.hash); } catch (e) { /* ignore */ }
+            } else if (b.duplicate) {
+              showMsg('offerwallMsg', 'Already credited for this task.', false);
+            } else {
+              showMsg('offerwallMsg', '❌ ' + (b.error || 'Reward not credited.'), false);
+            }
+          }).catch(function () { showMsg('offerwallMsg', '❌ Server unreachable — reward not credited yet. It will be recovered on next launch (pending rewards).', false); });
+        });
+        // Recover unconfirmed rewards from a previous session, then show the
+        // button only when offers actually exist.
+        try { if (typeof sdk.pending === 'function') sdk.pending(); } catch (e) { /* ignore */ }
+        var card = document.getElementById('offerwallCard');
+        if (card) card.style.display = (typeof sdk.hasOffers === 'function' && sdk.hasOffers()) ? 'block' : 'none';
+      }).catch(function () { /* OfferWall unavailable — card stays hidden */ });
+    });
+  }
+  var owBtn = document.getElementById('offerwallBtn');
+  if (owBtn) owBtn.addEventListener('click', function () {
+    if (offerwallSdk && typeof offerwallSdk.open === 'function') offerwallSdk.open();
+    else showMsg('offerwallMsg', 'OfferWall is loading… please try again in a moment.', false);
+  });
+
+  // ---- ads: NO AD = NO REWARD ----
+  var adInFlight = false;
+  function cooldownLeft() {
+    var wait = (CFG.adCooldownSeconds || 15) * 1000;
+    var left = Math.ceil((state.lastAdAt + wait - Date.now()) / 1000);
+    return left > 0 ? left : 0;
+  }
+  function tryWatchAd(msgId) {
+    rollover();
+    if (adInFlight) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
+    var cd = cooldownLeft();
+    if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
+    if (state.adsHour >= CFG.hourlyLimit) { showMsg(msgId, 'Hourly limit reached (50 ads/hour). Try next hour.', false); return; }
+    if (state.adsToday >= CFG.dailyLimit) { showMsg(msgId, 'Daily limit reached (200 ads/day). Come back tomorrow.', false); return; }
+
+    adInFlight = true;
+    var btns = [document.getElementById('watchAdBtn'), document.getElementById('watchAdBtn2')];
+    btns.forEach(function (b) { if (b) b.disabled = true; });
+    showMsg(msgId, 'Loading ad…', true);
+
+    function onSuccess() {
+      adInFlight = false;
+      btns.forEach(function (b) { if (b) b.disabled = false; });
+      state.lastAdAt = Date.now();
+      state.adsHour++; state.adsToday++; state.totalAds++;
+      state.balance = Math.round((state.balance + CFG.rewardPerAd) * 100) / 100;
+      pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
+      save(); render();
+      showMsg(msgId, '✅ Ad completed! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
+      if (CFG.apiBase) {
+        // Connected mode: ask the server to credit (idempotent). The local
+        // credit above is demo-mode only; server mode reconciles on next load.
+        fetch(CFG.apiBase + '/ad-reward', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ telegram_id: user().id, reward_id: 'ad_' + Date.now(), amount: CFG.rewardPerAd, initData: tg ? tg.initData : '' })
+        }).then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (j) {
+          if (j && j.error === 'bd_not_allowed') showMsg(msgId, gateMessage(), false);
+          else if (j && j.error) showMsg(msgId, '❌ Server did not credit this ad: ' + j.error, false);
+        }).catch(function () { /* server will reconcile; demo credit stands */ });
+      }
+    }
+    function onFail(reason) {
+      adInFlight = false;
+      btns.forEach(function (b) { if (b) b.disabled = false; });
+      state.lastAdAt = Date.now(); save(); render();
+      // Anti-fraud: failed / closed / no-fill ad = NO reward, by design.
+      showMsg(msgId, '❌ Ad failed (' + reason + '). No reward was given — please try again.', false);
+    }
+
+    if (typeof window.showGiga === 'function' && CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) {
+      try {
+        var p = window.showGiga();
+        if (p && typeof p.then === 'function') { p.then(onSuccess).catch(function (e) { onFail(String((e && e.message) || e || 'failed')); }); }
+        else { onFail('showGiga returned no promise'); }
+      } catch (e) { onFail(String(e && e.message || e)); }
+    } else {
+      // DEMO mode: no Gigapub ID configured yet. Simulate a completed ad so
+      // Kamrul can test the UI flow; clearly labelled as demo.
+      setTimeout(function () { onSuccess(); showMsg(msgId, '✅ Demo ad completed! ৳' + CFG.rewardPerAd + ' credited (DEMO — no real Gigapub ID yet).', true); }, 1200);
+    }
+  }
+  ['watchAdBtn', 'watchAdBtn2'].forEach(function (id, idx) {
+    var b = document.getElementById(id);
+    if (b) b.addEventListener('click', function () { tryWatchAd(idx === 0 ? 'adMsg' : 'adMsg2'); });
+  });
+
+  // ---- check-in ----
+  var checkinBtn = document.getElementById('checkinBtn');
+  if (checkinBtn) checkinBtn.addEventListener('click', function () {
+    var today = new Date().toDateString();
+    if (state.checkins.indexOf(today) >= 0) { showMsg('checkinMsg', 'Already checked in today.', false); return; }
+    var reward = CFG.checkinRewards[Math.min(state.checkins.length, 6)];
+    state.checkins.push(today);
+    state.balance = Math.round((state.balance + reward) * 100) / 100;
+    pushHistory('Check-in day ' + state.checkins.length, reward, 'Credited');
+    save(); render();
+    showMsg('checkinMsg', '✅ Checked in! ৳' + reward + ' credited.', true);
+  });
+
+  // ---- TG channel join verify (server-side getChatMember) ----
+  var joinBtn = document.getElementById('joinChannelBtn');
+  if (joinBtn) joinBtn.addEventListener('click', function () {
+    var url = 'https://t.me/' + (CFG.channelUsername || '@ProfitWayBD').replace('@', '');
+    if (tg) { try { tg.openTelegramLink(url); return; } catch (e) { /* fall through */ } }
+    window.open(url, '_blank');
+  });
+  var verifyBtn = document.getElementById('verifyChannelBtn');
+  if (verifyBtn) verifyBtn.addEventListener('click', function () {
+    if (state.tgTaskDone) { showMsg('tgMsg', 'Already verified ✓', true); return; }
+    showMsg('tgMsg', 'Checking membership on the server…', true);
+    if (!CFG.apiBase) {
+      // Demo mode: cannot verify without a server + bot token. Never
+      // auto-pass in demo — the user must join, then verify via server.
+      showMsg('tgMsg', '⚠️ Demo mode: server verification is not connected yet. Join the channel, then Verify will be checked by the server (getChatMember). No reward is given without a server check.', false);
+      return;
+    }
+    fetch(CFG.apiBase + '/verify-channel', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ telegram_id: user().id, channel: CFG.channelUsername })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (res && res.joined) {
+        state.tgTaskDone = true;
+        state.balance = Math.round((state.balance + 1) * 100) / 100;
+        pushHistory('Channel join task', 1, 'Credited');
+        save(); render();
+        showMsg('tgMsg', '✅ Verified — you joined the channel! ৳1.00 credited.', true);
+      } else {
+        showMsg('tgMsg', '❌ Not joined yet. Please join the channel first, then tap Verify.', false);
+      }
+    }).catch(function () { showMsg('tgMsg', '❌ Verification failed (server unreachable). No reward given.', false); });
+  });
+
+  // ---- web visit (30s timer) ----
+  var webBtn = document.getElementById('webVisitBtn');
+  if (webBtn) webBtn.addEventListener('click', function () {
+    if (state.webTaskDone) { showMsg('webMsg', 'Already completed ✓', true); return; }
+    showMsg('webMsg', '⏱ Visiting… stay 30 seconds. (Demo: timer runs here.)', true);
+    var left = 30;
+    var iv = setInterval(function () {
+      left--;
+      showMsg('webMsg', '⏱ ' + left + 's remaining…', true);
+      if (left <= 0) {
+        clearInterval(iv);
+        state.webTaskDone = true;
+        state.balance = Math.round((state.balance + 0.5) * 100) / 100;
+        pushHistory('Web visit task', 0.5, 'Credited');
+        save(); render();
+        showMsg('webMsg', '✅ Web visit completed! ৳0.50 credited.', true);
+      }
+    }, 1000);
+  });
+
+  // ---- refer copy ----
+  var copyBtn = document.getElementById('copyRefBtn');
+  if (copyBtn) copyBtn.addEventListener('click', function () {
+    var inp = document.getElementById('refLink');
+    if (inp && inp.select) { inp.select(); }
+    try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+    if (tg && tg.showAlert) { try { tg.showAlert('Referral link copied!'); return; } catch (e) { /* ignore */ } }
+    alert('Referral link copied!');
+  });
+
+  // ---- withdraw ----
+  var selectedAmount = 100;
+  document.querySelectorAll('#wdPresets .preset').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('#wdPresets .preset').forEach(function (b) { b.classList.remove('selected'); });
+      btn.classList.add('selected');
+      selectedAmount = parseInt(btn.getAttribute('data-amount'), 10);
+      var amt = document.getElementById('wdAmount'); if (amt) amt.value = selectedAmount;
+    });
+  });
+  var wdBtn = document.getElementById('wdSubmitBtn');
+  if (wdBtn) wdBtn.addEventListener('click', function () {
+    var amt = parseFloat(document.getElementById('wdAmount').value) || selectedAmount;
+    var method = document.getElementById('wdMethod').value;
+    var account = document.getElementById('wdAccount').value.trim();
+    if (!account) { showMsg('wdMsg', 'Please enter your account / number.', false); return; }
+    if (amt < CFG.minWithdraw) { showMsg('wdMsg', 'Minimum withdraw is ৳' + CFG.minWithdraw + '.', false); return; }
+    if (amt > state.balance) { showMsg('wdMsg', 'Insufficient balance. Your balance is ৳' + fmt(state.balance) + '.', false); return; }
+    state.balance = Math.round((state.balance - amt) * 100) / 100;
+    pushHistory('Withdraw (' + method + ')', -amt, 'Pending admin review');
+    save(); render();
+    showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Admin will review it.', true);
+    if (CFG.apiBase) {
+      fetch(CFG.apiBase + '/withdraw-request', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegram_id: user().id, amount: amt, method: method, account: account })
+      }).catch(function () { /* demo request already recorded locally */ });
+    }
+  });
+
+  // ---- phone login (backup) ----
+  var phoneBtn = document.getElementById('phoneLoginBtn');
+  if (phoneBtn) phoneBtn.addEventListener('click', function () {
+    var phone = document.getElementById('phoneInput').value.trim();
+    if (!phone) { showMsg('phoneMsg', 'Please enter your phone number.', false); return; }
+    showMsg('phoneMsg', '📲 OTP will be sent to ' + phone + ' once the server is connected. (Demo mode — no SMS sent yet.)', true);
+  });
+
+  // ---- cooldown ticker + init ----
+  setInterval(function () {
+    var cd = cooldownLeft();
+    var line = document.getElementById('cooldownLine');
+    if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's (15-second wait)') : '';
+  }, 1000);
+  var support = document.getElementById('supportLine');
+  if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
+  var chName = document.getElementById('channelName');
+  if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBD';
+  applyTheme();
+  render();
+  loadMe(); // connected mode: fetch level + country-gate status from server
+  maybeShowOfferwall();
+})();

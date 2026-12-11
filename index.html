@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ProfitWay — Earn by Watching Ads</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<!-- Gigapub failover loader (public SDK). Project ID comes from config.js.
+     Do NOT paste any Gigapub login/password/token here. -->
+<script>
+  (function () {
+    var pid = (window.PROFITWAY_CONFIG && window.PROFITWAY_CONFIG.gigapubProjectId) || '';
+    if (!pid || pid.indexOf('YOUR_') === 0) return; // demo mode until Kamrul provides the ID
+    var d = ['https://ad.gigapub.tech', 'https://ru-ad.gigapub.tech'], i = 0, sc;
+    function load() {
+      sc = document.createElement('script');
+      sc.setAttribute('data-project-id', pid);
+      sc.src = d[i] + '/sdk.js';
+      sc.onerror = function () { i++; if (i < d.length) load(); };
+      document.head.appendChild(sc);
+    }
+    load();
+  })();
+</script>
+<script src="config.js"></script>
+</head>
+<body data-theme="red">
+<div class="app">
+  <header class="top">
+    <div class="logo">ProfitWay<small>Telegram Mini App &middot; @ProfitWayBD_Bot</small></div>
+    <button class="icon-btn" id="themeBtn" title="Theme: red / green / blue / pink">🎨 Theme</button>
+  </header>
+
+  <div class="notice" id="homeNotice">📢 Welcome to ProfitWay! Watch ads, earn ৳0.05–৳0.08 per ad. Minimum withdraw ৳100.</div>
+
+  <!-- HOME -->
+  <section class="screen active" id="screen-home">
+    <div class="card balance">
+      <div class="label">Your Balance</div>
+      <div class="amount">৳<span id="balance">0.00</span></div>
+      <div class="sub"><span id="userName">Guest</span> &middot; <span id="userIdLine">Telegram login</span></div>
+      <div class="sub"><span class="badge" id="levelBadge">Level 1 · Newcomer</span></div>
+      <div class="progress"><i id="withdrawProgress" style="width:0%"></i></div>
+      <div class="sub" id="withdrawHint">৳0.00 / ৳100 to withdraw</div>
+    </div>
+    <div class="card row">
+      <div class="stat"><b id="adsToday">0</b><span>Ads today</span></div>
+      <div class="stat"><b id="adsHour">0</b><span>Ads this hour</span></div>
+      <div class="stat"><b id="totalAds">0</b><span>Total ads</span></div>
+      <div class="stat"><b id="refCount">0</b><span>Referrals</span></div>
+    </div>
+    <div class="card">
+      <h2>🎬 Watch &amp; Earn</h2>
+      <p class="muted">Reward <b id="rewardLabel">৳0.06</b> per completed ad. Limit: <b>50/hour</b>, <b>200/day</b>. If the ad does not play or is not completed, <b>no reward</b> is given.</p>
+      <button class="btn" id="watchAdBtn">▶ Watch Ad &amp; Earn</button>
+      <div class="msg" id="adMsg"></div>
+      <p class="muted" id="cooldownLine"></p>
+    </div>
+    <div class="card">
+      <h2>⚡ Quick Access</h2>
+      <div class="row">
+        <button class="btn secondary" onclick="showScreen('checkin')">Daily Check-in</button>
+        <button class="btn secondary" onclick="showScreen('tasks')">Tasks</button>
+      </div>
+      <div class="row">
+        <button class="btn secondary" onclick="showScreen('refer')">Refer &amp; Earn</button>
+        <button class="btn secondary" onclick="showScreen('withdraw')">Withdraw</button>
+      </div>
+      <div class="row">
+        <button class="btn secondary" onclick="showScreen('missions')">🎯 Daily Missions</button>
+        <button class="btn secondary" onclick="showScreen('leaderboard')">🏆 Leaderboard</button>
+      </div>
+    </div>
+    <div class="banner-slot">📌 Banner slot — RESERVED (Phase 1: no banner ad. Gigapub has no banner format; Adsterra/Monetag banners are website-only.)</div>
+  </section>
+
+  <!-- WATCH & EARN -->
+  <section class="screen" id="screen-earn">
+    <div class="card">
+      <h2>🎬 Watch &amp; Earn</h2>
+      <p>Each completed ad = <b id="rewardLabel2">৳0.06</b>.</p>
+      <p class="muted">Hourly limit 50 &middot; Daily limit 200 &middot; 15-second wait between ads.</p>
+      <div class="row" style="margin-top:10px">
+        <div class="stat"><b id="adsToday2">0</b><span>Today</span></div>
+        <div class="stat"><b id="adsHour2">0</b><span>This hour</span></div>
+        <div class="stat"><b id="adsLeft">200</b><span>Left today</span></div>
+      </div>
+      <button class="btn" id="watchAdBtn2">▶ Watch Ad</button>
+      <div class="msg" id="adMsg2"></div>
+    </div>
+    <div class="card">
+      <h3>How it works</h3>
+      <ul>
+        <li>Tap Watch Ad — the ad must play fully.</li>
+        <li>Reward is credited only after the ad completes successfully.</li>
+        <li>Ad fails / closes early / no fill → <b>no reward</b>, try again after 15 seconds.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- DAILY CHECK-IN -->
+  <section class="screen" id="screen-checkin">
+    <div class="card">
+      <h2>📅 Daily Check-in</h2>
+      <p class="muted">Check in every day for 7 days to get the full streak bonus.</p>
+      <div class="days" id="checkinDays"></div>
+      <button class="btn" id="checkinBtn">✅ Check in today</button>
+      <div class="msg" id="checkinMsg"></div>
+    </div>
+  </section>
+
+  <!-- DAILY MISSIONS -->
+  <section class="screen" id="screen-missions">
+    <div class="card">
+      <h2>🎯 Daily Missions</h2>
+      <p class="muted">Watch ads today to complete missions. Bonuses are checked on the server from your real ad count — once per mission per day. Max ৳3.50/day extra.</p>
+      <div id="missionsList"></div>
+      <div class="msg" id="missionMsg"></div>
+    </div>
+  </section>
+
+  <!-- LEADERBOARD -->
+  <section class="screen" id="screen-leaderboard">
+    <div class="card">
+      <h2>🏆 Leaderboard — Last 7 Days</h2>
+      <p class="muted">Top 10 users by ads watched this week. Badge only — no cash prize unless the admin enables one.</p>
+      <table><thead><tr><th>#</th><th>User</th><th>Country</th><th>Ads</th><th>Level</th></tr></thead>
+      <tbody id="leaderboardBody"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table>
+      <div class="msg" id="leaderboardMsg"></div>
+    </div>
+  </section>
+
+  <!-- TASKS -->
+  <section class="screen" id="screen-tasks">
+    <div class="card">
+      <h2>📋 Tasks</h2>
+      <div class="task">
+        <div><b>Join Telegram Channel</b><br><span class="muted" id="channelName">@ProfitWayBD</span><br><span class="badge" id="tgTaskBadge">Not joined</span></div>
+        <div style="text-align:right"><span class="reward">৳1.00</span><br>
+          <button class="btn small secondary" id="joinChannelBtn">Join</button>
+          <button class="btn small" id="verifyChannelBtn">Verify</button>
+        </div>
+      </div>
+      <div class="msg" id="tgMsg"></div>
+      <p class="muted">Verify is checked on the server with Telegram Bot API <code>getChatMember</code>. The bot must be an admin in the channel. Joining is required — Verify without joining always fails and gives no reward.</p>
+      <div class="task">
+        <div><b>🌐 Web Visit (30 sec)</b><br><span class="muted">Visit our partner page and stay 30 seconds</span></div>
+        <div style="text-align:right"><span class="reward">৳0.50</span><br><button class="btn small" id="webVisitBtn">Visit</button></div>
+      </div>
+      <div class="msg" id="webMsg"></div>
+    </div>
+    <div class="card" id="offerwallCard" style="display:none">
+      <h2>🎁 OfferWall — Extra Tasks</h2>
+      <p class="muted">Complete an advertiser task (subscribe, sign up, open an app) and get paid per completed action — separate from ad watching.</p>
+      <button class="btn" id="offerwallBtn">🎁 Open OfferWall</button>
+      <div class="msg" id="offerwallMsg"></div>
+    </div>
+  </section>
+
+  <!-- REFER -->
+  <section class="screen" id="screen-refer">
+    <div class="card">
+      <h2>👥 Refer &amp; Earn — 5%</h2>
+      <p>You earn <b>5% of your referred user's income</b> — but only <b>after they watch 100 ads</b>. Before 100 ads, no referral commission.</p>
+      <label>Your referral link</label>
+      <input id="refLink" readonly value="https://t.me/ProfitWayBD_Bot?start=REF">
+      <button class="btn secondary" id="copyRefBtn">📋 Copy referral link</button>
+      <div class="row" style="margin-top:12px">
+        <div class="stat"><b id="refTotal">0</b><span>Referred</span></div>
+        <div class="stat"><b id="refVerified">0</b><span>Verified (100+ ads)</span></div>
+        <div class="stat"><b>৳<span id="refEarned">0.00</span></b><span>Referral earned</span></div>
+      </div>
+      <div class="progress"><i id="refProgress" style="width:0%"></i></div>
+      <p class="muted" id="refHint"></p>
+    </div>
+  </section>
+
+  <!-- WITHDRAW -->
+  <section class="screen" id="screen-withdraw">
+    <div class="card">
+      <h2>💸 Withdraw</h2>
+      <p class="muted">Balance: <b>৳<span id="balance2">0.00</span></b> &middot; Minimum: <b>৳100</b>. Requests are reviewed by admin; payment after Gigapub payout arrives.</p>
+      <label>Method</label>
+      <select id="wdMethod">
+        <option value="bkash">bKash</option>
+        <option value="nagad">Nagad</option>
+        <option value="rocket">Rocket</option>
+        <option value="recharge">Mobile Recharge</option>
+        <option value="binance">Binance (USDT)</option>
+      </select>
+      <label>Account / Number / Binance ID</label>
+      <input id="wdAccount" placeholder="e.g. 01XXXXXXXXX">
+      <label>Amount (৳)</label>
+      <div class="preset-row" id="wdPresets">
+        <button class="preset" data-amount="100">৳100</button>
+        <button class="preset" data-amount="200">৳200</button>
+        <button class="preset" data-amount="500">৳500</button>
+      </div>
+      <input id="wdAmount" type="number" min="100" placeholder="100">
+      <button class="btn" id="wdSubmitBtn">Submit Withdrawal</button>
+      <div class="msg" id="wdMsg"></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section class="screen" id="screen-history">
+    <div class="card">
+      <h2>🧾 History</h2>
+      <table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead>
+      <tbody id="historyBody"><tr><td colspan="4" class="muted">No history yet.</td></tr></tbody></table>
+    </div>
+  </section>
+
+  <!-- PROFILE -->
+  <section class="screen" id="screen-profile">
+    <div class="card">
+      <h2>👤 Profile</h2>
+      <p><b>Name:</b> <span id="profileName">—</span></p>
+      <p><b>Username:</b> <span id="profileUser">—</span></p>
+      <p><b>Telegram ID:</b> <span id="profileId">—</span></p>
+      <p><b>Country:</b> <span id="profileCountry">—</span></p>
+      <p><b>Login:</b> <span id="profileLogin">Telegram</span></p>
+      <p><b>Total ads watched:</b> <span id="profileAds">0</span></p>
+      <p><b>Level:</b> <span id="profileLevel">Level 1 · Newcomer</span> <span class="muted">(badge only — no extra payout)</span></p>
+      <button class="btn secondary" onclick="showScreen('settings')">Settings &amp; About</button>
+    </div>
+    <div class="card">
+      <h3>📱 Phone login (backup)</h3>
+      <p class="muted">No Telegram? Log in with your phone number + OTP instead. Your balance is the same account.</p>
+      <label>Phone number</label>
+      <input id="phoneInput" placeholder="+880 1XXXXXXXXX">
+      <button class="btn" id="phoneLoginBtn">Send OTP</button>
+      <div class="msg" id="phoneMsg"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="screen" id="screen-settings">
+    <div class="card">
+      <h2>⚙️ Settings &amp; About</h2>
+      <p><b>ProfitWay</b> — watch ads, earn, withdraw. Telegram Mini App, Phase 1.</p>
+      <p class="muted">Reward ৳0.05–৳0.08/ad &middot; 50 ads/hour &middot; 200 ads/day &middot; Min withdraw ৳100 &middot; Referral 5% after 100 ads.</p>
+      <button class="btn secondary" id="themeBtn2">🎨 Switch theme (Red / Green / Blue / Pink)</button>
+      <button class="btn ghost" onclick="showScreen('home')">← Back to Home</button>
+      <h3>Help &amp; Support</h3>
+      <p class="muted">Support: <span id="supportLine">@ProfitWayBD_Bot</span> &middot; Email: jrkamrul85@gmail.com</p>
+      <h3>Terms &amp; Privacy</h3>
+      <p class="muted">One Telegram ID = one account. VPN / fake views = ban, no payout. No reward for ads not watched. Withdrawals are approved by admin after review.</p>
+    </div>
+  </section>
+</div>
+
+<nav class="bottom">
+  <button data-screen="home" class="active" onclick="showScreen('home')"><span>🏠</span>Home</button>
+  <button data-screen="earn" onclick="showScreen('earn')"><span>🎬</span>Earn</button>
+  <button data-screen="tasks" onclick="showScreen('tasks')"><span>📋</span>Tasks</button>
+  <button data-screen="refer" onclick="showScreen('refer')"><span>👥</span>Refer</button>
+  <button data-screen="withdraw" onclick="showScreen('withdraw')"><span>💸</span>Withdraw</button>
+  <button data-screen="profile" onclick="showScreen('profile')"><span>👤</span>Profile</button>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>

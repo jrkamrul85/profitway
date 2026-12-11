@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProfitWay Admin</title>
+<style>
+:root{--accent:#d61f2c;--accent-dark:#a3121e;--soft:#fde8e9;--border:#f0d5d6;--text:#1f1f1f;--muted:#6b7280;--green:#16a34a}
+[data-theme="blue"]{--accent:#1d4ed8;--accent-dark:#1e3a8a;--soft:#dbeafe;--border:#d5e0f5}
+[data-theme="green"]{--accent:#16a34a;--accent-dark:#14532d;--soft:#dcfce7;--border:#bbf7d0}
+[data-theme="pink"]{--accent:#db2777;--accent-dark:#9d174d;--soft:#fce7f3;--border:#fbcfe8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff5f5;color:var(--text)}
+[data-theme="blue"] body{background:#eef4ff}
+.wrap{max-width:1080px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 0 16px}
+.logo{font-size:24px;font-weight:800;color:var(--accent)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:8px 14px;cursor:pointer}
+.tabs button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.stat{text-align:center;padding:14px;border:1px solid var(--border);border-radius:12px}
+.stat b{display:block;font-size:24px;color:var(--accent)}
+.stat span{font-size:12px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:8px 6px;border-bottom:1px solid #f3f4f6;text-align:left}
+.btn{border:none;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;background:var(--accent);color:#fff}
+.btn.ghost{background:#f3f4f6;color:var(--text)}
+.btn.ok{background:var(--green)}
+.btn:disabled{opacity:.45}
+input,select,textarea{width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;margin-top:5px}
+label{font-size:13px;color:var(--muted);display:block;margin-top:10px}
+section{display:none} section.active{display:block}
+.msg{margin-top:10px;font-size:13px;padding:10px;border-radius:8px;display:none}
+.msg.show{display:block;background:#dcfce7}
+.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body data-theme="red">
+<div class="wrap">
+<header>
+  <div class="logo">ProfitWay <span style="font-size:13px;color:var(--muted)">Admin &middot; @ProfitWayBD_Bot</span></div>
+  <button class="btn ghost" onclick="toggleTheme()">🎨 Red / Green / Blue / Pink</button>
+</header>
+<p class="muted" id="modeLine">Demo mode — connect the server + Supabase in admin.js to see live data.</p>
+<div class="tabs">
+  <button class="active" data-tab="dashboard" onclick="showTab('dashboard')">Dashboard</button>
+  <button data-tab="users" onclick="showTab('users')">Users</button>
+  <button data-tab="withdraw" onclick="showTab('withdraw')">Withdrawals</button>
+  <button data-tab="settings" onclick="showTab('settings')">Settings</button>
+  <button data-tab="notices" onclick="showTab('notices')">Notice &amp; Tasks</button>
+</div>
+
+<section id="tab-dashboard" class="active">
+  <div class="card"><div class="grid">
+    <div class="stat"><b id="statUsers">0</b><span>Total users</span></div>
+    <div class="stat"><b id="statAds">0</b><span>Ads (24h)</span></div>
+    <div class="stat"><b id="statPending">0</b><span>Pending withdrawals</span></div>
+    <div class="stat"><b id="statRevenue">৳0</b><span>Revenue est. (24h)</span></div>
+  </div></div>
+  <div class="card"><h3>Users by country</h3><table id="countryTable"><tr><th>Country</th><th>Users</th><th>Ads</th></tr></table></div>
+</section>
+
+<section id="tab-users">
+  <div class="card">
+    <input id="userSearch" placeholder="Search by Telegram ID / name / username…" oninput="renderUsers()">
+    <table><thead><tr><th>Telegram ID</th><th>Name</th><th>Country</th><th>Balance</th><th>Ads</th><th>Status</th><th></th></tr></thead>
+    <tbody id="usersBody"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-withdraw">
+  <div class="card"><table><thead><tr><th>ID</th><th>User</th><th>Amount</th><th>Method</th><th>Account</th><th>Status</th><th></th></tr></thead>
+  <tbody id="wdBody"></tbody></table></div>
+</section>
+
+<section id="tab-settings">
+  <div class="card">
+    <h3>Ad &amp; reward settings</h3>
+    <label>Reward per ad (৳)</label><input id="sReward" type="number" step="0.01" value="0.06">
+    <label>Hourly limit</label><input id="sHour" type="number" value="50">
+    <label>Daily limit</label><input id="sDay" type="number" value="200">
+    <label>Minimum withdraw (৳)</label><input id="sMinWd" type="number" value="100">
+    <label>Referral % (after 100 ads)</label><input id="sRefPct" type="number" value="5">
+    <label>Referral verify ads</label><input id="sRefAds" type="number" value="100">
+    <label>Ad cooldown (seconds)</label><input id="sCooldown" type="number" value="15">
+    <label><input type="checkbox" id="sGigapub" checked style="width:auto"> Gigapub enabled</label>
+    <h3 style="margin-top:14px">🌍 Country gate — foreign only</h3>
+    <p class="muted">Target users are FOREIGN ONLY. VPN is allowed — do not turn the VPN block on.</p>
+    <label><input type="checkbox" id="sBdAllowed" style="width:auto"> Bangladesh allowed (bd_allowed) — OFF by default: BD users are blocked while OFF. Turn ON only if you want BD users.</label>
+    <label><input type="checkbox" id="sVpn" style="width:auto"> VPN block — keep OFF. VPN use is allowed.</label>
+    <label><input type="checkbox" id="sOneDevice" checked style="width:auto"> One device, one account</label>
+    <h3 style="margin-top:14px">🎯 Daily Missions</h3>
+    <label><input type="checkbox" id="sMissions" checked style="width:auto"> Missions enabled</label>
+    <label>Bonus — 10 ads (৳)</label><input id="sM10" type="number" step="0.01" value="0.50">
+    <label>Bonus — 50 ads (৳)</label><input id="sM50" type="number" step="0.01" value="1.00">
+    <label>Bonus — 100 ads (৳)</label><input id="sM100" type="number" step="0.01" value="2.00">
+    <p class="muted">Max extra ৳3.50/user/day. Server checks the real ad count — no completion, no bonus.</p>
+    <h3 style="margin-top:14px">🏆 Leaderboard</h3>
+    <label><input type="checkbox" id="sLb" checked style="width:auto"> Leaderboard enabled (weekly, badge only)</label>
+    <label><input type="checkbox" id="sLbPrize" style="width:auto"> Leaderboard cash prize enabled (admin pays manually — OFF by default)</label>
+    <label>Leaderboard prize amount (৳)</label><input id="sLbPrizeAmt" type="number" step="0.01" value="0">
+    <h3 style="margin-top:14px">🎁 Gigapub OfferWall</h3>
+    <label><input type="checkbox" id="sOw" style="width:auto"> OfferWall enabled — OFF until you register an OfferWall project in Gigapub</label>
+    <label>OfferWall Project ID</label><input id="sOwPid" placeholder="From partner.giga.pub (OfferWall project)">
+    <label>Max reward per OfferWall action (৳)</label><input id="sOwMax" type="number" step="0.01" value="5.00">
+    <p class="muted">OfferWall pays per completed action, not per view. Check the amount unit in the Gigapub dashboard before enabling.</p>
+    <h3 style="margin-top:14px">⭐ Levels</h3>
+    <label><input type="checkbox" id="sLevels" checked style="width:auto"> Levels enabled (badge + name only — no extra payout)</label>
+    <h3 style="margin-top:14px">Withdraw methods</h3>
+    <label><input type="checkbox" id="sBkash" checked style="width:auto"> bKash</label>
+    <label><input type="checkbox" id="sNagad" checked style="width:auto"> Nagad</label>
+    <label><input type="checkbox" id="sRocket" checked style="width:auto"> Rocket</label>
+    <label><input type="checkbox" id="sRecharge" checked style="width:auto"> Mobile recharge</label>
+    <label><input type="checkbox" id="sBinance" checked style="width:auto"> Binance</label>
+    <button class="btn" style="margin-top:14px" onclick="saveSettings()">💾 Save settings</button>
+    <div class="msg" id="settingsMsg"></div>
+  </div>
+</section>
+
+<section id="tab-notices">
+  <div class="card">
+    <h3>🏠 Home notice</h3>
+    <label>Notice text</label>
+    <textarea id="noticeText" rows="3">Welcome to ProfitWay! Watch ads, earn ৳0.05–৳0.08 per ad. Minimum withdraw ৳100.</textarea>
+    <button class="btn" onclick="saveNotice()">💾 Save notice</button>
+    <div class="msg" id="noticeMsg"></div>
+    <h3 style="margin-top:16px">📋 Add task</h3>
+    <label>Kind</label><select id="taskKind"><option value="tg_channel">Telegram channel join</option><option value="web_visit">Web visit</option></select>
+    <label>Title</label><input id="taskTitle" placeholder="Join Telegram Channel">
+    <label>Channel / URL</label><input id="taskTarget" placeholder="@ProfitWayBD or https://…">
+    <label>Reward (৳)</label><input id="taskReward" type="number" step="0.01" value="1.00">
+    <button class="btn" onclick="addTask()">➕ Add task</button>
+    <div class="msg" id="taskMsg"></div>
+    <table><thead><tr><th>Task</th><th>Kind</th><th>Reward</th></tr></thead><tbody id="taskBody"></tbody></table>
+  </div>
+</section>
+</div>
+<script src="admin.js"></script>
+</body>
+</html>
