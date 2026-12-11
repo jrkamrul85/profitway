@@ -7,9 +7,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=8">
+    <link rel="stylesheet" href="styles.css?v=9">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=8"></script>
+    <script src="config.js?v=9"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -372,11 +372,17 @@
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
                 <div><div class="page-title">লেনদেন হিস্টোরি</div><small class="page-sub">সব আয় ও উইথড্রের হিসাব</small></div>
             </div>
+            <div class="stat-row">
+                <div class="stat-box"><b>৳<span id="histTotalEarned">0.00</span></b><small>মোট আয়</small></div>
+                <div class="stat-box"><b>৳<span id="histTotalWd">0.00</span></b><small>মোট উইথড্র</small></div>
+                <div class="stat-box"><b id="histTotalCount">0</b><small>লেনদেন</small></div>
+            </div>
             <div class="filter-chips" id="histChips">
                 <button type="button" class="chip on" data-filter="all">সব</button>
                 <button type="button" class="chip" data-filter="income">আয়</button>
                 <button type="button" class="chip" data-filter="withdraw">উইথড্র</button>
                 <button type="button" class="chip" data-filter="refer">রেফার</button>
+                <button type="button" class="chip" data-filter="mission">মিশন</button>
             </div>
             <div id="historyBody">
                 <p class="muted">No history yet.</p>
@@ -496,6 +502,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=8"></script>
+    <script src="app.js?v=9"></script>
 </body>
 </html>

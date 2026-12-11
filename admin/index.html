@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -24,6 +24,7 @@
       <button class="active" data-tab="dashboard" onclick="showTab('dashboard')"><span class="ic">📊</span>ড্যাশবোর্ড</button>
       <button data-tab="users" onclick="showTab('users')"><span class="ic">👥</span>ইউজার</button>
       <button data-tab="withdraw" onclick="showTab('withdraw')"><span class="ic">💸</span>উইথড্র</button>
+      <button data-tab="history" onclick="showTab('history')"><span class="ic">📜</span>হিস্টোরি</button>
       <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>সেটিংস</button>
       <button data-tab="notices" onclick="showTab('notices')"><span class="ic">📢</span>নোটিস ও টাস্ক</button>
     </nav>
@@ -45,7 +46,10 @@
         <h1>অ্যাডমিন প্যানেল</h1>
         <div class="sub">সবকিছু এক জায়গায় — ইউজার, উইথড্র, সেটিংস</div>
       </div>
-      <span class="mode-pill" id="modeLine"><span class="dot"></span>Demo mode — connect the server + Supabase in admin.js to see live data.</span>
+      <div class="top-right">
+        <span class="date-pill" id="dashDate">📅 —</span>
+        <span class="mode-pill" id="modeLine"><span class="dot"></span>Demo mode — connect the server + Supabase in admin.js to see live data.</span>
+      </div>
     </div>
 
     <section id="tab-dashboard" class="active">
@@ -60,13 +64,49 @@
     </section>
 
     <section id="tab-users">
+      <div class="sec-head"><div><h2>ইউজার</h2><span class="muted" id="usersCount">—</span></div></div>
       <div class="search"><span>🔍</span><input id="userSearch" placeholder="Telegram ID / নাম / ইউজারনেম দিয়ে খুঁজুন…" oninput="renderUsers()"></div>
+      <div class="row-head users-grid"><span style="grid-column:1/3">ইউজার</span><span class="c-country">দেশ</span><span class="c-ads">অ্যাড</span><span class="c-amt">ব্যালেন্স</span><span class="c-status">স্ট্যাটাস</span><span></span></div>
       <div class="row-list" id="usersBody"></div>
     </section>
 
     <section id="tab-withdraw">
+      <div class="sec-head">
+        <div><h2>উইথড্র রিকোয়েস্ট</h2><span class="muted" id="wdCount">—</span></div>
+        <div class="chips" id="wdFilters">
+          <button class="chip active" data-wd-filter="all" onclick="setWdFilter('all')">সব</button>
+          <button class="chip" data-wd-filter="pending" onclick="setWdFilter('pending')">⏳ Pending</button>
+          <button class="chip" data-wd-filter="approved" onclick="setWdFilter('approved')">✓ Paid</button>
+          <button class="chip" data-wd-filter="rejected" onclick="setWdFilter('rejected')">✕ Rejected</button>
+        </div>
+      </div>
+      <div class="grid wd-summary">
+        <div class="stat mini"><div class="ic-tile">⏳</div><b id="wdSumPending">৳0</b><span>পেন্ডিং মোট · <span id="wdSumPendingCount">0</span> টি রিকোয়েস্ট</span></div>
+        <div class="stat mini"><div class="ic-tile">✓</div><b id="wdSumPaid">৳0</b><span>এই মাসে পেইড · Paid this month</span></div>
+        <div class="stat mini"><div class="ic-tile">💸</div><b id="wdSumTotal">৳0</b><span>মোট রিকোয়েস্ট · <span id="wdSumTotalCount">0</span> টি</span></div>
+      </div>
+      <div class="sec-label">মেথড অনুযায়ী <span class="muted">ট্যাপ করলে ওই মেথডের রিকোয়েস্ট দেখাবে</span></div>
+      <div class="chips" id="wdMethodChips"></div>
       <div class="note"><b>নিয়ম:</b> পেমেন্ট করার পরেই Approve করবেন — Reject করলে টাকা ইউজারের ব্যালেন্সে ফেরত যাবে।</div>
+      <div class="row-head wd-grid"><span style="grid-column:1/3">মেথড</span><span class="c-amt">টাকা</span><span class="c-status">স্ট্যাটাস</span><span></span></div>
       <div class="row-list" id="wdBody"></div>
+    </section>
+
+    <section id="tab-history">
+      <div class="sec-head">
+        <div><h2>হিস্টোরি</h2><span class="muted" id="histCount">—</span></div>
+        <div class="chips" id="histFilters">
+          <button class="chip active" data-hist-filter="all" onclick="setHistFilter('all')">সব</button>
+          <button class="chip" data-hist-filter="income" onclick="setHistFilter('income')">💰 আয়</button>
+          <button class="chip" data-hist-filter="withdraw" onclick="setHistFilter('withdraw')">💸 উইথড্র</button>
+          <button class="chip" data-hist-filter="refer" onclick="setHistFilter('refer')">👥 রেফার</button>
+          <button class="chip" data-hist-filter="mission" onclick="setHistFilter('mission')">🎯 মিশন</button>
+        </div>
+      </div>
+      <div id="histUserBar" class="note" style="display:none"></div>
+      <div class="search"><span>🔍</span><input id="histSearch" placeholder="Telegram ID / নাম দিয়ে খুঁজুন…" oninput="renderHistory()"></div>
+      <div class="row-head hist-grid"><span style="grid-column:1/3">তারিখ ও সময়</span><span>ইউজার</span><span>ধরন</span><span class="c-amt">টাকা</span><span class="c-status">স্ট্যাটাস</span></div>
+      <div class="row-list" id="histBody"></div>
     </section>
 
     <section id="tab-settings">
@@ -148,7 +188,7 @@
         <label>চ্যানেল / URL</label><input id="taskTarget" placeholder="@ProfitWayBD বা https://…">
         <button class="btn" onclick="addTask()">➕ টাস্ক যোগ করুন</button>
         <div class="msg" id="taskMsg"></div>
-        <div class="sec-label">বর্তমান টাস্ক <span class="muted">Current tasks</span></div>
+        <div class="sec-label">বর্তমান টাস্ক <span class="muted" id="taskCount">—</span></div>
         <div class="row-list" id="taskBody"></div>
       </div>
     </section>

@@ -236,6 +236,7 @@
     if (histFilter === 'income') return h.amount > 0 && h.type.indexOf('Withdraw') !== 0;
     if (histFilter === 'withdraw') return h.type.indexOf('Withdraw') === 0;
     if (histFilter === 'refer') return h.type.indexOf('Refer') === 0;
+    if (histFilter === 'mission') return h.type.indexOf('Mission') === 0;
     return true;
   }
   function histRow(h) {
@@ -244,6 +245,15 @@
     return '<div class="row-item"><div class="ri">' + histIcon(h.type) + '</div><div class="rt"><b>' + h.type + '</b><small>' + h.date + ' · ' + h.status + '</small></div><span class="amt2 ' + cls + '">' + sign + '৳' + fmt(Math.abs(h.amount)) + '</span></div>';
   }
   function renderHistory() {
+    // History summary strip — totals across all entries.
+    var earned = 0, wdTotal = 0;
+    state.history.forEach(function (h) {
+      if (h.type.indexOf('Withdraw') === 0) { if (h.amount < 0) wdTotal += Math.abs(h.amount); }
+      else if (h.amount > 0) { earned += h.amount; }
+    });
+    var te = document.getElementById('histTotalEarned'); if (te) te.textContent = fmt(earned);
+    var tw = document.getElementById('histTotalWd'); if (tw) tw.textContent = fmt(wdTotal);
+    var tc = document.getElementById('histTotalCount'); if (tc) tc.textContent = state.history.length;
     var body = document.getElementById('historyBody');
     if (body) {
       var list = state.history.filter(histPasses);
