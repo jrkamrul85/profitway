@@ -1,310 +1,422 @@
 <!DOCTYPE html>
 <html lang="bn">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>ProfitWay — Earn by Watching Ads</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="config.js"></script>
-<!-- Gigapub failover loader (public SDK). Project ID comes from config.js (6309).
-     Do NOT paste any Gigapub login/password/token here. -->
-<script>
-  (function () {
-    var pid = (window.PROFITWAY_CONFIG && window.PROFITWAY_CONFIG.gigapubProjectId) || '';
-    if (!pid || pid.indexOf('YOUR_') === 0) return; // demo mode until an ID is set
-    var d = ['https://ad.gigapub.tech', 'https://ru-ad.gigapub.tech'], i = 0, sc;
-    function load() {
-      sc = document.createElement('script');
-      sc.setAttribute('data-project-id', pid);
-      sc.src = d[i] + '/sdk.js';
-      sc.onerror = function () { i++; if (i < d.length) load(); };
-      document.head.appendChild(sc);
-    }
-    load();
-  })();
-</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ProfitWay — Earn by Watching Ads</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css?v=3">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="config.js?v=3"></script>
+    <script>
+        (function() {
+            // Do NOT paste any Gigapub login/password/token here.
+            const cfg = window.PROFITWAY_CONFIG;
+            if (!cfg || !cfg.gigapubProjectId || cfg.gigapubProjectId.startsWith('YOUR_')) return;
+            const s = document.createElement('script');
+            s.src = 'https://ad.gigapub.tech/sdk.js';
+            s.setAttribute('data-project-id', cfg.gigapubProjectId);
+            s.onerror = function() {
+                const s2 = document.createElement('script');
+                s2.src = 'https://ru-ad.gigapub.tech/sdk.js';
+                s2.setAttribute('data-project-id', cfg.gigapubProjectId);
+                document.head.appendChild(s2);
+            };
+            document.head.appendChild(s);
+        })();
+    </script>
 </head>
 <body data-theme="red">
-<div class="app">
-  <header class="top">
-    <div class="top-left">
-      <div class="avatar" id="avatarInitial">P</div>
-      <div>
-        <div class="greet">স্বাগতম 👋</div>
-        <div class="greet"><b id="greetName">Guest</b></div>
-      </div>
-    </div>
-    <div class="top-left">
-      <button class="icon-btn" id="themeBtn" title="Theme: red / green / blue / pink">🎨 Theme</button>
-      <button class="bell-btn" id="bellBtn" title="Notices">🔔</button>
-    </div>
-  </header>
+    <div class="app">
+        <header class="top">
+            <div class="top-left">
+                <div class="avatar" id="avatarInitial">P</div>
+                <div>
+                    <div class="greet">আসসালামু আলাইকুম</div>
+                    <div class="greet"><b id="greetName">Guest</b></div>
+                </div>
+            </div>
+            <div class="top-right">
+                <button class="icon-btn" id="themeBtn" title="Theme: red / green / blue / pink">🎨 Theme</button>
+                <button class="bell-btn" id="bellBtn" title="Notices">🔔</button>
+            </div>
+        </header>
 
-  <div class="notice" id="homeNotice">📢 Welcome to ProfitWay! Watch ads, earn ৳0.05–৳0.08 per ad. Minimum withdraw ৳100.</div>
+        <div class="notice" id="homeNotice">📢 Welcome to ProfitWay! Watch ads, earn ৳0.05–৳0.08 per ad. Minimum withdraw ৳100.</div>
 
-  <!-- HOME -->
-  <section class="screen active" id="screen-home">
-    <div class="card balance-card">
-      <div class="label">মোট ব্যালেন্স</div>
-      <div class="balance-amount">৳<span id="balance">0.00</span></div>
-      <div class="sub">আজকের অ্যাড: <span id="adsToday">0</span>/200 &nbsp;·&nbsp; আজকের আয়: ৳<span id="todayEarned">0.00</span></div>
-      <div class="sub"><span id="userName">Guest</span> &middot; <span id="userIdLine">Telegram login</span> &nbsp;·&nbsp; <span class="badge" id="levelBadge">Level 1 · Newcomer</span></div>
-      <div class="progress"><i id="withdrawProgress" style="width:0%"></i></div>
-      <div class="sub" id="withdrawHint">৳0.00 / ৳100 to withdraw</div>
-      <div class="balance-actions">
-        <button class="btn btn-white" onclick="showScreen('withdraw')">উইথড্র করুন</button>
-        <button class="btn btn-outline-white" onclick="showScreen('history')">হিস্টোরি</button>
-      </div>
+        <section class="screen active" id="screen-home">
+            <div class="card balance-card">
+                <div class="label">মোট ব্যালেন্স</div>
+                <div class="balance-amount">৳<span id="balance">0.00</span></div>
+                <div class="sub">আজকের অ্যাড: <span id="adsToday">0</span>/200 · আজকের আয়: ৳<span id="todayEarned">0.00</span></div>
+                <div class="sub"><span id="userName">Guest</span> · <span id="userIdLine">Telegram login</span> · <span class="badge" id="levelBadge">Level 1 · Newcomer</span></div>
+                <div class="progress"><i id="withdrawProgress" style="width:0%"></i></div>
+                <div class="sub" id="withdrawHint">৳0.00 / ৳100 to withdraw</div>
+                <div class="balance-actions">
+                    <button class="btn btn-white" onclick="showScreen('withdraw')">উইথড্র করুন</button>
+                    <button class="btn btn-outline-white" onclick="showScreen('history')">হিস্টোরি</button>
+                </div>
+            </div>
+
+            <div class="card bonus-card">
+                <div>
+                    <b>🎁 ডেইলি বোনাস</b>
+                    <p>প্রতিদিন চেক-ইন করুন — ৭ দিনের স্ট্রিক বোনাস নিন</p>
+                </div>
+                <button class="btn" onclick="showScreen('checkin')">নিন</button>
+            </div>
+
+            <div class="menu-grid">
+                <button class="menu-item" onclick="showScreen('earn')">
+                    <span class="menu-icon">🎬</span>
+                    <label>Watch & Earn</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('tasks')">
+                    <span class="menu-icon">📣</span>
+                    <label>TG টাস্ক</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('tasks')">
+                    <span class="menu-icon">🌐</span>
+                    <label>ওয়েব ভিজিট</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('leaderboard')">
+                    <span class="menu-icon">🏆</span>
+                    <label>লিডারবোর্ড</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('refer')">
+                    <span class="menu-icon">👥</span>
+                    <label>রেফার</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('withdraw')">
+                    <span class="menu-icon">💸</span>
+                    <label>উইথড্র</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('history')">
+                    <span class="menu-icon">🧾</span>
+                    <label>হিস্টোরি</label>
+                </button>
+                <button class="menu-item" onclick="showScreen('settings')">
+                    <span class="menu-icon">💬</span>
+                    <label>সাপোর্ট</label>
+                </button>
+            </div>
+
+            <div class="banner-slot" style="margin-top:12px">
+                📌 Banner Ad — RESERVED (Phase 1: no banner ad. Gigapub has no banner format; Adsterra/Monetag banners are website-only.)
+            </div>
+
+            <div class="card">
+                <h2>🕒 সাম্প্রতিক কার্যক্রম</h2>
+                <div id="recentActivity">
+                    <p class="muted">No activity yet.</p>
+                </div>
+                <button class="btn secondary" onclick="showScreen('history')">সব হিস্টোরি দেখুন</button>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-earn">
+            <div class="card">
+                <h2>🎬 Watch & Earn</h2>
+                <p>প্রতিটি সম্পূর্ণ অ্যাড = <b id="rewardLabel">৳0.06</b></p>
+                <p class="muted">আজকের অগ্রগতি: <span id="adsToday2">0</span>/200 · এই ঘণ্টায় <span id="adsHour2">0</span>/50 · বাকি <span id="adsLeft">200</span>টি · প্রতি অ্যাড <span id="rewardLabel2">৳0.06</span></p>
+                <div class="progress"><i id="earnProgress" style="width:0%"></i></div>
+                
+                <div class="video-box" id="adVideoBox">
+                    <div class="ad-icon">▶️</div>
+                    <div class="count" id="adCountdown">15</div>
+                    <p>বিজ্ঞাপন চলছে… শেষ পর্যন্ত দেখুন, তবেই রিওয়ার্ড পাবেন</p>
+                </div>
+
+                <button class="btn" id="watchAdBtn">▶ বিজ্ঞাপন দেখুন</button>
+                <button class="btn" id="watchAdBtn2" style="display:none">▶ Watch Ad</button>
+                <div class="msg" id="adMsg"></div>
+                <div class="msg" id="adMsg2"></div>
+                <p class="muted" id="cooldownLine"></p>
+            </div>
+
+            <div class="card">
+                <h3>কীভাবে কাজ করে</h3>
+                <ul>
+                    <li>Watch Ad চাপুন — অ্যাডটি পুরো দেখতে হবে।</li>
+                    <li>অ্যাড সম্পূর্ণ হলেই রিওয়ার্ড জমা হবে।</li>
+                    <li>অ্যাড ব্যর্থ / আগেই বন্ধ / নো ফিল → <b>কোনো রিওয়ার্ড নেই</b>, ১৫ সেকেন্ড পর আবার চেষ্টা করুন।</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h3>⚡ Quick Access</h3>
+                <div class="row">
+                    <button class="btn secondary" onclick="showScreen('checkin')">Daily Check-in</button>
+                    <button class="btn secondary" onclick="showScreen('missions')">🎯 Missions</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-checkin">
+            <div class="card">
+                <h2>📅 Daily Check-in</h2>
+                <p class="muted">প্রতিদিন চেক-ইন করুন — ৭ দিনের স্ট্রিক বোনাস নিন।</p>
+                <div class="days" id="checkinDays"></div>
+                <button class="btn" id="checkinBtn">✅ আজ চেক-ইন করুন</button>
+                <div class="msg" id="checkinMsg"></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-missions">
+            <div class="card">
+                <h2>🎯 Daily Missions</h2>
+                <p class="muted">আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ ৳3.50 বাড়তি।</p>
+                <div id="missionsList"></div>
+                <div class="msg" id="missionMsg"></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-leaderboard">
+            <div class="card">
+                <h2>🏆 লিডারবোর্ড — গত ৭ দিন</h2>
+                <p class="muted">সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)। শুধু ব্যাজ — অ্যাডমিন প্রাইজ চালু না করলে কোনো নগদ পুরস্কার নেই।</p>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>User</th>
+                            <th>Country</th>
+                            <th>Ads</th>
+                            <th>Level</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leaderboardBody">
+                        <tr><td colspan="5">Loading leaderboard...</td></tr>
+                    </tbody>
+                </table>
+                <div class="msg" id="leaderboardMsg"></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-tasks">
+            <div class="card">
+                <h2>📋 টাস্ক</h2>
+                <div class="task">
+                    <span class="task-icon">📣</span>
+                    <div class="task-body">
+                        <b>Telegram Channel Join</b><br>
+                        <span class="muted" id="channelName">@ProfitWayBD</span><br>
+                        <span class="badge" id="tgTaskBadge">Not joined</span>
+                    </div>
+                    <div class="task-side">
+                        <span class="reward">৳1.00</span>
+                        <button class="btn small secondary" id="joinChannelBtn">Join</button>
+                        <button class="btn small" id="verifyChannelBtn">Verify</button>
+                    </div>
+                </div>
+                <div class="msg" id="tgMsg"></div>
+                <p class="muted">Verify সার্ভার থেকে Telegram Bot API <code>getChatMember</code> দিয়ে যাচাই হয়। বটকে চ্যানেলের অ্যাডমিন হতে হবে। জয়েন না করে Verify চাপলে সবসময় ব্যর্থ হবে, কোনো রিওয়ার্ড মিলবে না।</p>
+                
+                <div class="task" style="margin-top:16px">
+                    <span class="task-icon">🌐</span>
+                    <div class="task-body">
+                        <b>Web Visit (30 sec)</b><br>
+                        <span class="muted">পার্টনার পেজে গিয়ে ৩০ সেকেন্ড থাকুন</span>
+                    </div>
+                    <div class="task-side">
+                        <span class="reward">৳0.50</span>
+                        <button class="btn small" id="webVisitBtn">Visit</button>
+                    </div>
+                </div>
+                <div class="msg" id="webMsg"></div>
+            </div>
+
+            <div class="card" id="offerwallCard" style="display:none">
+                <h2>🎁 OfferWall — Extra Tasks</h2>
+                <p class="muted">অ্যাডভার্টাইজারের টাস্ক (সাবস্ক্রাইব, সাইন আপ, অ্যাপ খোলা) শেষ করে প্রতি টাস্কে আয় করুন — অ্যাড দেখার থেকে আলাদা।</p>
+                <button class="btn" id="offerwallBtn">🎁 Open OfferWall</button>
+                <div class="msg" id="offerwallMsg"></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-refer">
+            <div class="card">
+                <h2>👥 Refer & Earn — 5%</h2>
+                <p>আপনার রেফার করা ইউজারের আয়ের <b>৫%</b> পাবেন — তবে শুধু <b>তারা ১০০টি অ্যাড দেখার পর</b>। ১০০ অ্যাডের আগে কোনো রেফারেল কমিশন নেই।</p>
+                <label>আপনার রেফারেল লিংক</label>
+                <input id="refLink" readonly value="https://t.me/ProfitWayBD_Bot?start=REF">
+                <button class="btn secondary" id="copyRefBtn">📋 Copy referral link</button>
+
+                <div class="row" style="margin-top:12px">
+                    <div class="stat">
+                        <b id="refTotal">0</b>
+                        <span>Referred</span>
+                    </div>
+                    <div class="stat">
+                        <b id="refCount">0</b>
+                        <span>Referrals</span>
+                    </div>
+                    <div class="stat">
+                        <b id="refVerified">0</b>
+                        <span>Verified (100+ ads)</span>
+                    </div>
+                    <div class="stat">
+                        <b>৳<span id="refEarned">0.00</span></b>
+                        <span>Referral earned</span>
+                    </div>
+                </div>
+                <div class="progress"><i id="refProgress" style="width:0%"></i></div>
+                <p class="muted" id="refHint"></p>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-withdraw">
+            <div class="card balance-card">
+                <div class="label">মোট ব্যালেন্স</div>
+                <div class="balance-amount">৳<span id="balance2">0.00</span></div>
+                <div class="sub">Minimum withdraw ৳100</div>
+                <div class="progress"><i id="withdrawProgress2" style="width:0%"></i></div>
+            </div>
+
+            <div class="card">
+                <h2>💸 উইথড্র করুন</h2>
+                <p class="muted">অ্যাডমিন রিভিউ করবেন; Gigapub পেআউট আসার পর পেমেন্ট দেওয়া হবে।</p>
+                
+                <label>পেমেন্ট মাধ্যম</label>
+                <div class="method-grid" id="wdMethodGrid">
+                    <button class="method selected" data-method="bkash">
+                        <span class="method-icon">💗</span>
+                        <label>বিকাশ</label>
+                    </button>
+                    <button class="method" data-method="nagad">
+                        <span class="method-icon">🧡</span>
+                        <label>নগদ</label>
+                    </button>
+                    <button class="method" data-method="rocket">
+                        <span class="method-icon">💜</span>
+                        <label>রকেট</label>
+                    </button>
+                    <button class="method" data-method="recharge">
+                        <span class="method-icon">📱</span>
+                        <label>মোবাইল রিচার্জ</label>
+                    </button>
+                    <button class="method" data-method="binance">
+                        <span class="method-icon">🪙</span>
+                        <label>Binance</label>
+                    </button>
+                    <button class="method" data-method="more">
+                        <span class="method-icon">➕</span>
+                        <label>আরও…</label>
+                    </button>
+                </div>
+
+                <select id="wdMethod" style="display:none">
+                    <option value="bkash" selected>বিকাশ</option>
+                    <option value="nagad">নগদ</option>
+                    <option value="rocket">রকেট</option>
+                    <option value="recharge">মোবাইল রিচার্জ</option>
+                    <option value="binance">Binance (USDT)</option>
+                </select>
+
+                <label>অ্যাকাউন্ট / নম্বর / Binance ID</label>
+                <input id="wdAccount" inputmode="tel" placeholder="e.g. 01XXXXXXXXX">
+
+                <label>পরিমাণ (৳)</label>
+                <div class="preset-row" id="wdPresets">
+                    <button class="preset selected" data-amount="100">৳100</button>
+                    <button class="preset" data-amount="200">৳200</button>
+                    <button class="preset" data-amount="500">৳500</button>
+                </div>
+                <input id="wdAmount" type="number" min="100" placeholder="100" value="100">
+
+                <button class="btn" id="wdSubmitBtn">রিকোয়েস্ট পাঠান</button>
+                <div class="msg" id="wdMsg"></div>
+            </div>
+
+            <div class="card">
+                <h3>🧾 উইথড্র হিস্টোরি</h3>
+                <div id="wdHistory">
+                    <p class="muted">No withdrawals yet.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-history">
+            <div class="card">
+                <h2>🧾 হিস্টোরি</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Type</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody">
+                        <tr><td colspan="4">No history yet.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-profile">
+            <div class="card">
+                <h2>👤 প্রোফাইল</h2>
+                <p>Name: <span id="profileName">—</span></p>
+                <p>Username: <span id="profileUser">—</span></p>
+                <p>Telegram ID: <span id="profileId">—</span></p>
+                <p>Country: <span id="profileCountry">—</span></p>
+                <p>Login: <span id="profileLogin">Telegram</span></p>
+                <p>Total ads watched: <span id="profileAds">0</span> · <span id="totalAds">0</span> total</p>
+                <p>Level: <span id="profileLevel">Level 1 · Newcomer</span> <span class="muted">(badge only — no extra payout)</span></p>
+                <button class="btn secondary" onclick="showScreen('settings')">Settings & About</button>
+            </div>
+
+            <div class="card">
+                <h3>📱 Phone login (backup)</h3>
+                <p class="muted">No Telegram? Log in with your phone number + OTP instead. Your balance is the same account.</p>
+                <label>Phone number</label>
+                <input id="phoneInput" placeholder="+880 1XXXXXXXXX">
+                <button class="btn" id="phoneLoginBtn">Send OTP</button>
+                <div class="msg" id="phoneMsg"></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-settings">
+            <div class="card">
+                <div class="logo">ProfitWay<small>Telegram Mini App · @ProfitWayBD_Bot</small></div>
+                <h2 style="margin-top:10px">⚙️ Settings & About</h2>
+                <p><b>ProfitWay</b> — watch ads, earn, withdraw. Telegram Mini App, Phase 1.</p>
+                <p class="muted">Reward ৳0.05–৳0.08/ad · 50 ads/hour · 200 ads/day · Min withdraw ৳100 · Referral 5% after 100 ads.</p>
+                
+                <button class="btn secondary" id="themeBtn2">🎨 Switch theme (Red / Green / Blue / Pink)</button>
+                <button class="btn ghost" onclick="showScreen('home')">← Back to Home</button>
+
+                <h3>Help & Support</h3>
+                <p class="muted">Support: <span id="supportLine">@ProfitWayBD_Bot</span> · Email: jrkamrul85@gmail.com</p>
+
+                <h3>Terms & Privacy</h3>
+                <p class="muted">One Telegram ID = one account. Fake views / multiple accounts = ban, no payout. VPN use is allowed. No reward for ads not watched. Withdrawals are approved by admin after review.</p>
+            </div>
+        </section>
     </div>
 
-    <div class="card bonus-card">
-      <div>
-        <b>🎁 ডেইলি বোনাস</b>
-        <p>প্রতিদিন চেক-ইন করুন — ৭ দিনের স্ট্রিক বোনাস নিন</p>
-      </div>
-      <button class="btn" onclick="showScreen('checkin')">নিন</button>
-    </div>
+    <nav class="bottom">
+        <button class="active" onclick="showScreen('home')" data-screen="home">
+            <span>🏠</span>হোম
+        </button>
+        <button onclick="showScreen('earn')" data-screen="earn">
+            <span>🎬</span>আর্ন
+        </button>
+        <button onclick="showScreen('refer')" data-screen="refer">
+            <span>👥</span>রেফার
+        </button>
+        <button onclick="showScreen('withdraw')" data-screen="withdraw">
+            <span>💸</span>উইথড্র
+        </button>
+        <button onclick="showScreen('profile')" data-screen="profile">
+            <span>👤</span>প্রোফাইল
+        </button>
+    </nav>
 
-    <div class="menu-grid">
-      <button class="menu-item" onclick="showScreen('earn')"><span class="menu-icon">🎬</span>Watch &amp; Earn</button>
-      <button class="menu-item" onclick="showScreen('tasks')"><span class="menu-icon">📣</span>TG টাস্ক</button>
-      <button class="menu-item" onclick="showScreen('tasks')"><span class="menu-icon">🌐</span>ওয়েব ভিজিট</button>
-      <button class="menu-item" onclick="showScreen('leaderboard')"><span class="menu-icon">🏆</span>লিডারবোর্ড</button>
-      <button class="menu-item" onclick="showScreen('refer')"><span class="menu-icon">👥</span>রেফার</button>
-      <button class="menu-item" onclick="showScreen('withdraw')"><span class="menu-icon">💸</span>উইথড্র</button>
-      <button class="menu-item" onclick="showScreen('history')"><span class="menu-icon">🧾</span>হিস্টোরি</button>
-      <button class="menu-item" onclick="showScreen('settings')"><span class="menu-icon">💬</span>সাপোর্ট</button>
-    </div>
-
-    <div class="banner-slot" style="margin-top:12px">📌 Banner Ad — RESERVED (Phase 1: no banner ad. Gigapub has no banner format; Adsterra/Monetag banners are website-only.)</div>
-
-    <div class="card">
-      <h2>🕒 সাম্প্রতিক কার্যক্রম</h2>
-      <div id="recentActivity"><p class="muted">No activity yet.</p></div>
-      <button class="btn secondary" onclick="showScreen('history')">সব হিস্টোরি দেখুন</button>
-    </div>
-  </section>
-
-  <!-- WATCH & EARN -->
-  <section class="screen" id="screen-earn">
-    <div class="card">
-      <h2>🎬 Watch &amp; Earn</h2>
-      <p>প্রতিটি সম্পূর্ণ অ্যাড = <b id="rewardLabel">৳0.06</b></p>
-      <p class="muted">আজকের অগ্রগতি: <span id="adsToday2">0</span>/200 &nbsp;·&nbsp; এই ঘণ্টায় <span id="adsHour2">0</span>/50 &nbsp;·&nbsp; বাকি <span id="adsLeft">200</span>টি &nbsp;·&nbsp; প্রতি অ্যাড <span id="rewardLabel2">৳0.06</span></p>
-      <div class="progress"><i id="earnProgress" style="width:0%"></i></div>
-      <div class="video-box" id="adVideoBox">
-        <div class="ad-icon">▶️</div>
-        <div class="count" id="adCountdown">15</div>
-        <p>বিজ্ঞাপন চলছে… শেষ পর্যন্ত দেখুন, তবেই রিওয়ার্ড পাবেন</p>
-      </div>
-      <button class="btn" id="watchAdBtn">▶ বিজ্ঞাপন দেখুন</button>
-      <button class="btn" id="watchAdBtn2" style="display:none">▶ Watch Ad</button>
-      <div class="msg" id="adMsg"></div>
-      <div class="msg" id="adMsg2"></div>
-      <p class="muted" id="cooldownLine"></p>
-    </div>
-    <div class="card">
-      <h3>কীভাবে কাজ করে</h3>
-      <ul>
-        <li>Watch Ad চাপুন — অ্যাডটি পুরো দেখতে হবে।</li>
-        <li>অ্যাড সম্পূর্ণ হলেই রিওয়ার্ড জমা হবে।</li>
-        <li>অ্যাড ব্যর্থ / আগেই বন্ধ / নো ফিল → <b>কোনো রিওয়ার্ড নেই</b>, ১৫ সেকেন্ড পর আবার চেষ্টা করুন।</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h3>⚡ Quick Access</h3>
-      <div class="row">
-        <button class="btn secondary" onclick="showScreen('checkin')">Daily Check-in</button>
-        <button class="btn secondary" onclick="showScreen('missions')">🎯 Missions</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- DAILY CHECK-IN -->
-  <section class="screen" id="screen-checkin">
-    <div class="card">
-      <h2>📅 Daily Check-in</h2>
-      <p class="muted">প্রতিদিন চেক-ইন করুন — ৭ দিনের স্ট্রিক বোনাস নিন।</p>
-      <div class="days" id="checkinDays"></div>
-      <button class="btn" id="checkinBtn">✅ আজ চেক-ইন করুন</button>
-      <div class="msg" id="checkinMsg"></div>
-    </div>
-  </section>
-
-  <!-- DAILY MISSIONS -->
-  <section class="screen" id="screen-missions">
-    <div class="card">
-      <h2>🎯 Daily Missions</h2>
-      <p class="muted">আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ ৳3.50 বাড়তি।</p>
-      <div id="missionsList"></div>
-      <div class="msg" id="missionMsg"></div>
-    </div>
-  </section>
-
-  <!-- LEADERBOARD -->
-  <section class="screen" id="screen-leaderboard">
-    <div class="card">
-      <h2>🏆 লিডারবোর্ড — গত ৭ দিন</h2>
-      <p class="muted">সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)। শুধু ব্যাজ — অ্যাডমিন প্রাইজ চালু না করলে কোনো নগদ পুরস্কার নেই।</p>
-      <table><thead><tr><th>#</th><th>User</th><th>Country</th><th>Ads</th><th>Level</th></tr></thead>
-      <tbody id="leaderboardBody"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table>
-      <div class="msg" id="leaderboardMsg"></div>
-    </div>
-  </section>
-
-  <!-- TASKS -->
-  <section class="screen" id="screen-tasks">
-    <div class="card">
-      <h2>📋 টাস্ক</h2>
-      <div class="task">
-        <span class="task-icon">📣</span>
-        <div class="task-body"><b>Telegram Channel Join</b><br><span class="muted" id="channelName">@ProfitWayBD</span><br><span class="badge" id="tgTaskBadge">Not joined</span></div>
-        <div class="task-side"><span class="reward">৳1.00</span><br>
-          <button class="btn small secondary" id="joinChannelBtn">Join</button>
-          <button class="btn small" id="verifyChannelBtn">Verify</button>
-        </div>
-      </div>
-      <div class="msg" id="tgMsg"></div>
-      <p class="muted">Verify সার্ভার থেকে Telegram Bot API <code>getChatMember</code> দিয়ে যাচাই হয়। বটকে চ্যানেলের অ্যাডমিন হতে হবে। জয়েন না করে Verify চাপলে সবসময় ব্যর্থ হবে, কোনো রিওয়ার্ড মিলবে না।</p>
-      <div class="task">
-        <span class="task-icon">🌐</span>
-        <div class="task-body"><b>Web Visit (30 sec)</b><br><span class="muted">পার্টনার পেজে গিয়ে ৩০ সেকেন্ড থাকুন</span></div>
-        <div class="task-side"><span class="reward">৳0.50</span><br><button class="btn small" id="webVisitBtn">Visit</button></div>
-      </div>
-      <div class="msg" id="webMsg"></div>
-    </div>
-    <div class="card" id="offerwallCard" style="display:none">
-      <h2>🎁 OfferWall — Extra Tasks</h2>
-      <p class="muted">অ্যাডভার্টাইজারের টাস্ক (সাবস্ক্রাইব, সাইন আপ, অ্যাপ খোলা) শেষ করে প্রতি টাস্কে আয় করুন — অ্যাড দেখার থেকে আলাদা।</p>
-      <button class="btn" id="offerwallBtn">🎁 Open OfferWall</button>
-      <div class="msg" id="offerwallMsg"></div>
-    </div>
-  </section>
-
-  <!-- REFER -->
-  <section class="screen" id="screen-refer">
-    <div class="card">
-      <h2>👥 Refer &amp; Earn — 5%</h2>
-      <p>আপনার রেফার করা ইউজারের আয়ের <b>৫%</b> পাবেন — তবে শুধু <b>তারা ১০০টি অ্যাড দেখার পর</b>। ১০০ অ্যাডের আগে কোনো রেফারেল কমিশন নেই।</p>
-      <label>আপনার রেফারেল লিংক</label>
-      <input id="refLink" readonly value="https://t.me/ProfitWayBD_Bot?start=REF">
-      <button class="btn secondary" id="copyRefBtn">📋 Copy referral link</button>
-      <div class="row" style="margin-top:12px">
-        <div class="stat"><b id="refTotal">0</b><span>Referred</span></div>
-        <div class="stat"><b id="refCount">0</b><span>Referrals</span></div>
-        <div class="stat"><b id="refVerified">0</b><span>Verified (100+ ads)</span></div>
-        <div class="stat"><b>৳<span id="refEarned">0.00</span></b><span>Referral earned</span></div>
-      </div>
-      <div class="progress"><i id="refProgress" style="width:0%"></i></div>
-      <p class="muted" id="refHint"></p>
-    </div>
-  </section>
-
-  <!-- WITHDRAW -->
-  <section class="screen" id="screen-withdraw">
-    <div class="card balance-card">
-      <div class="label">মোট ব্যালেন্স</div>
-      <div class="balance-amount">৳<span id="balance2">0.00</span></div>
-      <div class="sub">Minimum withdraw ৳100</div>
-      <div class="progress"><i id="withdrawProgress2" style="width:0%"></i></div>
-    </div>
-    <div class="card">
-      <h2>💸 উইথড্র করুন</h2>
-      <p class="muted">অ্যাডমিন রিভিউ করবেন; Gigapub পেআউট আসার পর পেমেন্ট দেওয়া হবে।</p>
-      <label>পেমেন্ট মাধ্যম</label>
-      <div class="method-grid" id="wdMethodGrid">
-        <button type="button" class="method selected" data-method="bkash"><span class="method-icon">💗</span>বিকাশ</button>
-        <button type="button" class="method" data-method="nagad"><span class="method-icon">🧡</span>নগদ</button>
-        <button type="button" class="method" data-method="rocket"><span class="method-icon">💜</span>রকেট</button>
-        <button type="button" class="method" data-method="recharge"><span class="method-icon">📱</span>মোবাইল রিচার্জ</button>
-        <button type="button" class="method" data-method="binance"><span class="method-icon">🪙</span>Binance</button>
-        <button type="button" class="method" data-method="more"><span class="method-icon">➕</span>আরও…</button>
-      </div>
-      <select id="wdMethod" style="display:none">
-        <option value="bkash" selected>bKash</option>
-        <option value="nagad">Nagad</option>
-        <option value="rocket">Rocket</option>
-        <option value="recharge">Mobile Recharge</option>
-        <option value="binance">Binance (USDT)</option>
-      </select>
-      <label>অ্যাকাউন্ট / নম্বর / Binance ID</label>
-      <input id="wdAccount" inputmode="tel" placeholder="e.g. 01XXXXXXXXX">
-      <label>পরিমাণ (৳)</label>
-      <div class="preset-row" id="wdPresets">
-        <button class="preset selected" data-amount="100">৳100</button>
-        <button class="preset" data-amount="200">৳200</button>
-        <button class="preset" data-amount="500">৳500</button>
-      </div>
-      <input id="wdAmount" type="number" min="100" placeholder="100" value="100">
-      <button class="btn" id="wdSubmitBtn">রিকোয়েস্ট পাঠান</button>
-      <div class="msg" id="wdMsg"></div>
-    </div>
-    <div class="card">
-      <h3>🧾 উইথড্র হিস্টোরি</h3>
-      <div id="wdHistory"><p class="muted">No withdrawals yet.</p></div>
-    </div>
-  </section>
-
-  <!-- HISTORY -->
-  <section class="screen" id="screen-history">
-    <div class="card">
-      <h2>🧾 হিস্টোরি</h2>
-      <table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead>
-      <tbody id="historyBody"><tr><td colspan="4" class="muted">No history yet.</td></tr></tbody></table>
-    </div>
-  </section>
-
-  <!-- PROFILE -->
-  <section class="screen" id="screen-profile">
-    <div class="card">
-      <h2>👤 প্রোফাইল</h2>
-      <p><b>Name:</b> <span id="profileName">—</span></p>
-      <p><b>Username:</b> <span id="profileUser">—</span></p>
-      <p><b>Telegram ID:</b> <span id="profileId">—</span></p>
-      <p><b>Country:</b> <span id="profileCountry">—</span></p>
-      <p><b>Login:</b> <span id="profileLogin">Telegram</span></p>
-      <p><b>Total ads watched:</b> <span id="profileAds">0</span> &nbsp;·&nbsp; <span id="totalAds">0</span> total</p>
-      <p><b>Level:</b> <span id="profileLevel">Level 1 · Newcomer</span> <span class="muted">(badge only — no extra payout)</span></p>
-      <button class="btn secondary" onclick="showScreen('settings')">Settings &amp; About</button>
-    </div>
-    <div class="card">
-      <h3>📱 Phone login (backup)</h3>
-      <p class="muted">No Telegram? Log in with your phone number + OTP instead. Your balance is the same account.</p>
-      <label>Phone number</label>
-      <input id="phoneInput" placeholder="+880 1XXXXXXXXX">
-      <button class="btn" id="phoneLoginBtn">Send OTP</button>
-      <div class="msg" id="phoneMsg"></div>
-    </div>
-  </section>
-
-  <!-- SETTINGS -->
-  <section class="screen" id="screen-settings">
-    <div class="card">
-      <div class="logo">ProfitWay<small>Telegram Mini App &middot; @ProfitWayBD_Bot</small></div>
-      <h2 style="margin-top:10px">⚙️ Settings &amp; About</h2>
-      <p><b>ProfitWay</b> — watch ads, earn, withdraw. Telegram Mini App, Phase 1.</p>
-      <p class="muted">Reward ৳0.05–৳0.08/ad &middot; 50 ads/hour &middot; 200 ads/day &middot; Min withdraw ৳100 &middot; Referral 5% after 100 ads.</p>
-      <button class="btn secondary" id="themeBtn2">🎨 Switch theme (Red / Green / Blue / Pink)</button>
-      <button class="btn ghost" onclick="showScreen('home')">← Back to Home</button>
-      <h3>Help &amp; Support</h3>
-      <p class="muted">Support: <span id="supportLine">@ProfitWayBD_Bot</span> &middot; Email: jrkamrul85@gmail.com</p>
-      <h3>Terms &amp; Privacy</h3>
-      <p class="muted">One Telegram ID = one account. Fake views / multiple accounts = ban, no payout. VPN use is allowed. No reward for ads not watched. Withdrawals are approved by admin after review.</p>
-    </div>
-  </section>
-</div>
-
-<nav class="bottom">
-  <button data-screen="home" class="active" onclick="showScreen('home')"><span>🏠</span>হোম</button>
-  <button data-screen="earn" onclick="showScreen('earn')"><span>🎬</span>আর্ন</button>
-  <button data-screen="refer" onclick="showScreen('refer')"><span>👥</span>রেফার</button>
-  <button data-screen="withdraw" onclick="showScreen('withdraw')"><span>💸</span>উইথড্র</button>
-  <button data-screen="profile" onclick="showScreen('profile')"><span>👤</span>প্রোফাইল</button>
-</nav>
-<script src="app.js"></script>
+    <script src="app.js?v=3"></script>
 </body>
 </html>

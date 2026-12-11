@@ -1,25 +1,18 @@
-/* ProfitWay Mini App — approved UI design v3
- * RED default; GREEN / BLUE / PINK one-click alternatives.
- * Fonts: Baloo Da 2 (headings) + Hind Siliguri (body), system fallbacks.
- */
 :root {
+  --brand: #dc2626;
+  --brand-mid: #ef4444;
+  --brand-deep: #7f1d1d;
+  --brand-soft: #fee2e2;
+  --brand-ink: #450a0a;
   --bg: #eef2f5;
   --surface: #ffffff;
   --ink: #0d1b2a;
   --muted: #54687c;
   --line: #d5dfe8;
   --gold: #d97706;
-  --green: #16a34a;
   --radius: 16px;
 }
-/* RED (default) */
-body[data-theme="red"] {
-  --brand: #dc2626;
-  --brand-mid: #ef4444;
-  --brand-deep: #7f1d1d;
-  --brand-soft: #fee2e2;
-  --brand-ink: #450a0a;
-}
+
 body[data-theme="green"] {
   --brand: #16a34a;
   --brand-mid: #22c55e;
@@ -27,6 +20,7 @@ body[data-theme="green"] {
   --brand-soft: #dcfce7;
   --brand-ink: #052e16;
 }
+
 body[data-theme="blue"] {
   --brand: #2563eb;
   --brand-mid: #3b82f6;
@@ -34,6 +28,7 @@ body[data-theme="blue"] {
   --brand-soft: #dbeafe;
   --brand-ink: #172554;
 }
+
 body[data-theme="pink"] {
   --brand: #db2777;
   --brand-mid: #ec4899;
@@ -41,201 +36,688 @@ body[data-theme="pink"] {
   --brand-soft: #fce7f3;
   --brand-ink: #500724;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
-  font-family: "Hind Siliguri", -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", sans-serif;
-  background: var(--bg); color: var(--ink); min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: "Hind Siliguri", sans-serif;
+  margin: 0;
+  padding: 0;
+  line-height: 1.55;
 }
-h1, h2, h3, .logo, .amount, .balance-amount { font-family: "Baloo Da 2", "Hind Siliguri", sans-serif; }
-.app { max-width: 480px; margin: 0 auto; padding: 12px 14px 96px; }
 
-/* ---- top bar ---- */
-header.top { display: flex; justify-content: space-between; align-items: center; padding: 6px 2px 12px; }
-.top-left { display: flex; align-items: center; gap: 10px; }
+h1, h2, h3, .logo, .amount, .balance-amount, .level-chip, .activity-row .amt {
+  font-family: "Baloo Da 2", cursive;
+}
+
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 14px 96px;
+}
+
+header.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+header.top .profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .avatar {
-  width: 44px; height: 44px; border-radius: 50%;
-  background: var(--brand); color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  font-family: "Baloo Da 2", sans-serif; font-size: 20px; font-weight: 800;
-  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  background-color: var(--brand);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-family: "Baloo Da 2", cursive;
+  font-weight: 800;
+  font-size: 20px;
 }
-.greet { font-size: 12px; color: var(--muted); line-height: 1.2; }
-.greet b { display: block; font-size: 16px; color: var(--ink); font-family: "Baloo Da 2", sans-serif; }
-.logo { font-size: 20px; font-weight: 800; color: var(--brand); letter-spacing: .3px; line-height: 1.1; }
-.logo small { display: block; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: 0; font-family: "Hind Siliguri", sans-serif; }
+
+.greet small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.greet .name {
+  font-weight: 700;
+  font-size: 16px;
+  font-family: "Baloo Da 2", cursive;
+}
+
 .icon-btn {
-  border: 1px solid var(--line); background: var(--surface); border-radius: 999px;
-  padding: 7px 12px; font-size: 13px; cursor: pointer; color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
+
 .bell-btn {
-  width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
-  background: var(--surface); font-size: 18px; cursor: pointer; flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
 }
 
-/* ---- notice ---- */
-.notice { background: var(--brand-soft); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+.notice {
+  background: var(--brand-soft);
+  border: 1px solid var(--brand);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-size: 13px;
+  margin-bottom: 14px;
+  color: var(--brand-ink);
+}
 
-/* ---- cards ---- */
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(13,27,42,.05); }
-h2 { font-size: 18px; margin-bottom: 8px; }
-h3 { font-size: 15px; margin: 10px 0 6px; }
-p, li { font-size: 14px; line-height: 1.55; }
-.muted { color: var(--muted); font-size: 13px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 4px 12px rgba(13, 27, 42, 0.04);
+}
 
-/* ---- gradient balance card ---- */
 .balance-card {
+  position: relative;
   background: linear-gradient(135deg, var(--brand-mid), var(--brand) 55%, var(--brand-deep));
-  border: none; border-radius: 22px; color: #fff; padding: 20px 18px 16px;
-  box-shadow: 0 8px 20px rgba(127,29,29,.25);
+  border: none;
+  border-radius: 22px;
+  color: #fff;
+  padding: 20px 18px 16px;
+  box-shadow: 0 8px 20px rgba(127, 29, 29, 0.25);
+  overflow: hidden;
 }
-.balance-card .label { font-size: 13px; color: rgba(255,255,255,.85); }
-.balance-card .balance-amount, .balance-card .amount { font-size: 32px; font-weight: 800; margin: 2px 0 6px; line-height: 1.15; }
-.balance-card .sub { font-size: 12px; color: rgba(255,255,255,.85); }
-.balance-card .badge {
-  background: rgba(255,255,255,.22); color: #fff; border: 1px solid rgba(255,255,255,.35);
+
+.balance-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 120px;
+  height: 120px;
+  background: radial-gradient(circle, rgba(255,255,255,0.15) 0%, transparent 70%);
+  pointer-events: none;
+  border-radius: inherit;
 }
-.balance-card .progress { background: rgba(255,255,255,.3); margin-top: 10px; }
-.balance-card .progress i { background: #fff; }
-.balance-actions { display: flex; gap: 10px; margin-top: 14px; }
-.balance-actions .btn { margin-top: 0; }
-.btn-white { background: #fff; color: var(--brand-deep); }
-.btn-outline-white { background: rgba(255,255,255,.16); color: #fff; border: 1.5px solid rgba(255,255,255,.7); }
 
-/* legacy .balance kept for compatibility */
-.balance { text-align: center; padding: 18px 14px; }
-.balance .label { font-size: 13px; color: var(--muted); }
-.balance .amount { font-size: 34px; font-weight: 800; color: var(--brand); margin: 4px 0; }
-.balance .sub { font-size: 12px; color: var(--muted); }
+.balance-card .label {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+}
 
-/* ---- daily bonus (cream card) ---- */
+.balance-amount, .balance-card .amount {
+  font-size: 32px;
+  font-weight: 800;
+  margin: 4px 0;
+  display: block;
+}
+
+.balance-card .sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.balance-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.btn-white {
+  background: #fff;
+  color: var(--brand-deep);
+  border: none;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  flex: 1;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn-outline-white {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border: 1.5px solid #fff;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  flex: 1;
+  font-size: 14px;
+  cursor: pointer;
+}
+
 .bonus-card {
-  background: #fff7e0; border: 1.5px dashed #e7b93c; border-radius: var(--radius);
-  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  background: #fff7e0;
+  border: 1.5px dashed #e7b93c;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
 }
-.bonus-card b { font-size: 15px; font-family: "Baloo Da 2", sans-serif; }
-.bonus-card p { font-size: 12px; color: var(--muted); }
-.bonus-card .btn { width: auto; margin-top: 0; padding: 10px 22px; flex: 0 0 auto; }
 
-/* ---- menu grid ---- */
-.menu-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.bonus-card b {
+  font-family: "Baloo Da 2", cursive;
+  font-size: 15px;
+  display: block;
+}
+
+.bonus-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.menu-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
 .menu-item {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
-  padding: 12px 4px 10px; text-align: center; cursor: pointer;
-  font-family: "Hind Siliguri", sans-serif; font-size: 12px; font-weight: 600; color: var(--ink);
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 4px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  transition: transform 0.1s;
 }
-.menu-item:active { transform: scale(.97); }
+
+.menu-item:active {
+  transform: scale(0.97);
+}
+
 .menu-icon {
-  width: 38px; height: 38px; border-radius: 12px; background: var(--brand-soft);
-  display: flex; align-items: center; justify-content: center; font-size: 19px;
+  width: 38px;
+  height: 38px;
+  background: var(--brand-soft);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  color: var(--brand);
 }
 
-/* ---- stats / rows ---- */
-.row { display: flex; gap: 8px; }
-.row > * { flex: 1; }
-.stat { text-align: center; padding: 10px 4px; }
-.stat b { display: block; font-size: 18px; font-family: "Baloo Da 2", sans-serif; }
-.stat span { font-size: 11px; color: var(--muted); }
+.banner-slot {
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
 
-/* ---- buttons ---- */
 .btn {
-  display: block; width: 100%; border: none; border-radius: 12px; padding: 13px;
-  font-size: 15px; font-weight: 700; cursor: pointer; background: var(--brand); color: #fff; margin-top: 10px;
+  width: 100%;
+  background: var(--brand);
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  padding: 13px;
+  font-size: 15px;
+  font-weight: 700;
   font-family: "Hind Siliguri", sans-serif;
+  cursor: pointer;
+  display: block;
+  text-align: center;
 }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn.secondary { background: var(--surface); color: var(--brand); border: 1.5px solid var(--brand); }
-.btn.ghost { background: #f3f4f6; color: var(--ink); }
-.btn.small { width: auto; display: inline-block; padding: 8px 14px; font-size: 13px; margin-top: 6px; }
-.btn.danger { background: #b91c1c; }
 
-/* ---- forms ---- */
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn.secondary {
+  background: #fff;
+  color: var(--brand);
+  border: 1.5px solid var(--brand);
+}
+
+.btn.ghost {
+  background: #f3f4f6;
+  color: var(--ink);
+}
+
+.btn.small {
+  width: auto;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+.btn.danger {
+  background: #b91c1c;
+}
+
+form label {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 10px;
+  margin-bottom: 4px;
+}
+
 input, select, textarea {
-  width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 10px;
-  font-size: 15px; margin-top: 6px; background: #fff; color: var(--ink);
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 15px;
+  background: #fff;
   font-family: "Hind Siliguri", sans-serif;
+  color: var(--ink);
 }
-label { font-size: 13px; color: var(--muted); display: block; margin-top: 10px; }
-.screen { display: none; }
-.screen.active { display: block; }
 
-/* ---- withdraw presets ---- */
-.preset-row { display: flex; gap: 8px; margin-top: 8px; }
+input:focus, select:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.screen {
+  display: none;
+}
+
+.screen.active {
+  display: block;
+}
+
+.preset-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .preset {
-  flex: 1; padding: 11px 0; border-radius: 10px; border: 1.5px solid var(--line);
-  background: #fff; font-weight: 700; cursor: pointer; font-size: 15px; color: var(--ink);
-  font-family: "Hind Siliguri", sans-serif;
+  flex: 1;
+  padding: 11px 0;
+  text-align: center;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-weight: 700;
+  font-size: 15px;
 }
-.preset.selected { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
 
-/* ---- payment method grid ---- */
-.method-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+.preset.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.method-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 8px;
+}
+
 .method {
-  border: 1.5px solid var(--line); border-radius: 14px; background: #fff;
-  padding: 12px 4px 10px; text-align: center; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--ink);
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  padding: 12px 4px 10px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.method-icon {
+  display: block;
+  height: 22px;
+  margin-bottom: 6px;
+}
+
+.method.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.task {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--bg);
+}
+
+.task:last-child {
+  border-bottom: none;
+}
+
+.task-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+}
+
+.task-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-body b {
+  display: block;
+  font-size: 14px;
+}
+
+.task-body span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.task-side {
+  text-align: right;
+}
+
+.task .reward {
+  color: #16a34a;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.badge.done {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.badge.fail {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.video-box {
+  background: #0d1b2a;
+  color: #fff;
+  border-radius: 18px;
+  padding: 26px 16px;
+  text-align: center;
+  margin: 12px 0;
+  display: none;
+}
+
+.video-box.show {
+  display: block;
+}
+
+.ad-icon {
+  font-size: 40px;
+  margin-bottom: 8px;
+}
+
+.video-box .count {
+  font-family: "Baloo Da 2", cursive;
+  font-size: 30px;
+  font-weight: 800;
+  color: #fbbf24;
+  margin: 4px 0;
+}
+
+.video-box p {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+}
+
+.progress {
+  height: 8px;
+  background: #eef2f5;
+  border-radius: 99px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.progress i {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+
+.progress.gold i {
+  background: var(--gold);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.day {
+  text-align: center;
+  padding: 10px 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  background: #fff;
+}
+
+.day.claimed {
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.day.today {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.msg {
+  margin-top: 10px;
+  font-size: 13px;
+  padding: 10px;
+  border-radius: 10px;
+  display: none;
+}
+
+.msg.show {
+  display: block;
+}
+
+.msg.ok {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.msg.err {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+th, td {
+  padding: 8px 4px;
+  border-bottom: 1px solid #eef2f5;
+  text-align: left;
+}
+
+.activity-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #eef2f5;
+  font-size: 13px;
+}
+
+.activity-row .amt {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.amt.pos {
+  color: #16a34a;
+}
+
+.amt.neg {
+  color: #b91c1c;
+}
+
+nav.bottom {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  display: flex;
+  max-width: 480px;
+  margin: 0 auto;
+  box-shadow: 0 -2px 10px rgba(13, 27, 42, 0.06);
+  z-index: 100;
+}
+
+nav.bottom button {
+  flex: 1;
+  background: none;
+  border: none;
+  padding: 10px 2px 12px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: "Hind Siliguri", sans-serif;
+  text-align: center;
+}
+
+nav.bottom button.active {
+  color: var(--brand);
+  font-weight: 700;
+}
+
+nav.bottom button span {
+  display: block;
+  font-size: 19px;
+  margin-bottom: 2px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.row > * {
+  flex: 1;
+}
+
+.stat {
+  text-align: center;
+  padding: 10px 4px;
+}
+
+.stat b {
+  display: block;
+  font-size: 18px;
+  font-family: "Baloo Da 2", cursive;
+}
+
+.stat span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+h2 {
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+h3 {
+  font-size: 15px;
+  margin: 10px 0 6px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.logo {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--brand);
+}
+
+.logo small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
   font-family: "Hind Siliguri", sans-serif;
 }
-.method .method-icon { font-size: 22px; display: block; margin-bottom: 4px; }
-.method.selected { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
 
-/* ---- tasks ---- */
-.task { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #eef2f5; }
-.task:last-child { border-bottom: none; }
-.task b { font-size: 14px; }
-.task .reward { color: var(--green); font-weight: 700; font-size: 13px; white-space: nowrap; }
-.task-icon {
-  width: 44px; height: 44px; border-radius: 14px; background: var(--brand-soft);
-  display: flex; align-items: center; justify-content: center; font-size: 21px; flex: 0 0 auto;
+.rank-1 {
+  color: var(--gold);
 }
-.task-body { flex: 1; min-width: 0; }
-.task-side { text-align: right; flex: 0 0 auto; }
-.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); }
-.badge.done { background: #dcfce7; color: var(--green); }
-.badge.fail { background: #fee2e2; color: #b91c1c; }
 
-/* ---- earn: video box + progress ---- */
-.video-box {
-  background: #0d1b2a; color: #fff; border-radius: 18px; padding: 26px 16px;
-  text-align: center; margin: 12px 0; display: none;
+.balance {
+  text-align: center;
 }
-.video-box.show { display: block; }
-.video-box .ad-icon { font-size: 40px; }
-.video-box .count { font-family: "Baloo Da 2", sans-serif; font-size: 30px; font-weight: 800; color: #fbbf24; margin-top: 6px; }
-.video-box p { color: rgba(255,255,255,.8); font-size: 13px; }
-.progress { height: 8px; background: #eef2f5; border-radius: 99px; overflow: hidden; margin-top: 8px; }
-.progress i { display: block; height: 100%; background: var(--brand); }
-.progress.gold i { background: var(--gold); }
 
-/* ---- check-in days ---- */
-.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 10px; }
-.day { text-align: center; padding: 10px 2px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; background: #fff; white-space: pre-line; }
-.day.claimed { background: #dcfce7; border-color: #86efac; }
-.day.today { border-color: var(--brand); background: var(--brand-soft); }
-
-/* ---- messages / tables / history ---- */
-.msg { margin-top: 10px; font-size: 13px; padding: 10px; border-radius: 10px; display: none; }
-.msg.show { display: block; }
-.msg.ok { background: #dcfce7; color: #14532d; }
-.msg.err { background: #fee2e2; color: #7f1d1d; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-td, th { padding: 8px 4px; border-bottom: 1px solid #eef2f5; text-align: left; }
-.activity-row { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid #eef2f5; font-size: 13px; }
-.activity-row:last-child { border-bottom: none; }
-.activity-row .amt { font-weight: 700; white-space: nowrap; }
-.activity-row .amt.pos { color: var(--green); }
-.activity-row .amt.neg { color: #b91c1c; }
-.banner-slot { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 14px; text-align: center; color: var(--muted); font-size: 12px; margin-bottom: 12px; background: var(--surface); }
-
-/* ---- bottom tab bar (5 tabs) ---- */
-nav.bottom {
-  position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface);
-  border-top: 1px solid var(--line); display: flex; max-width: 480px; margin: 0 auto;
-  box-shadow: 0 -2px 10px rgba(13,27,42,.06);
+.balance .label {
+  font-size: 13px;
+  color: var(--muted);
 }
-nav.bottom button { flex: 1; border: none; background: none; padding: 10px 2px 12px; font-size: 11px; color: var(--muted); cursor: pointer; font-family: "Hind Siliguri", sans-serif; }
-nav.bottom button.active { color: var(--brand); font-weight: 700; }
-nav.bottom button span { display: block; font-size: 19px; }
 
-/* ---- level / rank chips ---- */
-.level-chip { font-family: "Baloo Da 2", sans-serif; }
-.rank-1 { color: var(--gold); }
+.balance .amount {
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--brand);
+}
+
+.balance .sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.translucent-white-bg {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid #fff;
+}
