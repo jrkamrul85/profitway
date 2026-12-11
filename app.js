@@ -43,7 +43,12 @@
   function dayKey() { var d = new Date(); return d.toDateString(); }
   function rollover() {
     if (state.hourBucket !== hourKey()) { state.hourBucket = hourKey(); state.adsHour = 0; }
-    if (state.dayBucket !== dayKey()) { state.dayBucket = dayKey(); state.adsToday = 0; }
+    if (state.dayBucket !== dayKey()) { state.dayBucket = dayKey(); state.adsToday = 0; state.todayEarned = 0; }
+  }
+  // Credit balance AND today's earnings (home card "আজকের আয়").
+  function addBalance(n) {
+    state.balance = Math.round((state.balance + n) * 100) / 100;
+    state.todayEarned = Math.round(((state.todayEarned || 0) + n) * 100) / 100;
   }
   function user() {
     if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) return tg.initDataUnsafe.user;
@@ -96,6 +101,11 @@
     ['userName', 'profileName'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = name; });
     var idLine = document.getElementById('userIdLine');
     if (idLine) idLine.textContent = u.id ? ('Telegram ID: ' + u.id) : 'Telegram login';
+    var gn = document.getElementById('greetName'); if (gn) gn.textContent = name;
+    var av = document.getElementById('avatarInitial'); if (av) av.textContent = (name || 'P').charAt(0).toUpperCase();
+    var te = document.getElementById('todayEarned'); if (te) te.textContent = fmt(state.todayEarned || 0);
+    var ep = document.getElementById('earnProgress');
+    if (ep) ep.style.width = Math.min(100, (state.adsToday / CFG.dailyLimit) * 100) + '%';
     ['balance', 'balance2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(state.balance); });
     ['adsToday', 'adsToday2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsToday; });
     ['adsHour', 'adsHour2'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = state.adsHour; });
@@ -104,6 +114,8 @@
     var al = document.getElementById('adsLeft'); if (al) al.textContent = Math.max(0, CFG.dailyLimit - state.adsToday);
     var wp = document.getElementById('withdrawProgress');
     if (wp) wp.style.width = Math.min(100, (state.balance / CFG.minWithdraw) * 100) + '%';
+    var wp2 = document.getElementById('withdrawProgress2');
+    if (wp2) wp2.style.width = Math.min(100, (state.balance / CFG.minWithdraw) * 100) + '%';
     var wh = document.getElementById('withdrawHint');
     if (wh) wh.textContent = '৳' + fmt(state.balance) + ' / ৳' + CFG.minWithdraw + ' to withdraw';
     var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd;
@@ -141,11 +153,38 @@
     }
   }
   function renderHistory() {
-    var body = document.getElementById('historyBody'); if (!body) return;
-    if (!state.history.length) { body.innerHTML = '<tr><td colspan="4" class="muted">No history yet.</td></tr>'; return; }
-    body.innerHTML = state.history.map(function (h) {
-      return '<tr><td>' + h.date + '</td><td>' + h.type + '</td><td>৳' + fmt(h.amount) + '</td><td>' + h.status + '</td></tr>';
-    }).join('');
+    var body = document.getElementById('historyBody');
+    if (body) {
+      if (!state.history.length) { body.innerHTML = '<tr><td colspan="4" class="muted">No history yet.</td></tr>'; }
+      else {
+        body.innerHTML = state.history.map(function (h) {
+          return '<tr><td>' + h.date + '</td><td>' + h.type + '</td><td>৳' + fmt(h.amount) + '</td><td>' + h.status + '</td></tr>';
+        }).join('');
+      }
+    }
+    // Home "সাম্প্রতিক কার্যক্রম" — latest 5 entries.
+    var recent = document.getElementById('recentActivity');
+    if (recent) {
+      if (!state.history.length) { recent.innerHTML = '<p class="muted">No activity yet.</p>'; }
+      else {
+        recent.innerHTML = state.history.slice(0, 5).map(function (h) {
+          var cls = h.amount >= 0 ? 'pos' : 'neg';
+          var sign = h.amount >= 0 ? '+' : '';
+          return '<div class="activity-row"><div><b>' + h.type + '</b><br><span class="muted">' + h.date + ' · ' + h.status + '</span></div><span class="amt ' + cls + '">' + sign + '৳' + fmt(h.amount) + '</span></div>';
+        }).join('');
+      }
+    }
+    // Withdraw screen history — withdraw rows only.
+    var wd = document.getElementById('wdHistory');
+    if (wd) {
+      var wds = state.history.filter(function (h) { return h.type.indexOf('Withdraw') === 0; });
+      if (!wds.length) { wd.innerHTML = '<p class="muted">No withdrawals yet.</p>'; }
+      else {
+        wd.innerHTML = wds.slice(0, 5).map(function (h) {
+          return '<div class="activity-row"><div><b>' + h.type + '</b><br><span class="muted">' + h.date + '</span></div><span class="amt neg">৳' + fmt(Math.abs(h.amount)) + ' · ' + h.status + '</span></div>';
+        }).join('');
+      }
+    }
   }
   function renderTgBadge() {
     var b = document.getElementById('tgTaskBadge'); if (!b) return;
@@ -212,7 +251,7 @@
       if (state.adsToday < m.ads) { showMsg('missionMsg', 'Not complete yet — watch ' + (m.ads - state.adsToday) + ' more ads today.', false); return; }
       if (state.missionClaims[key + ':' + dayKey()]) { showMsg('missionMsg', 'Already claimed today.', false); return; }
       state.missionClaims[key + ':' + dayKey()] = true;
-      state.balance = Math.round((state.balance + m.bonus) * 100) / 100;
+      addBalance(m.bonus);
       pushHistory('Mission: ' + m.label, m.bonus, 'Credited');
       save(); render(); loadMissions();
       showMsg('missionMsg', '✅ Mission complete! ৳' + m.bonus.toFixed(2) + ' credited (DEMO).', true);
@@ -322,16 +361,35 @@
     var btns = [document.getElementById('watchAdBtn'), document.getElementById('watchAdBtn2')];
     btns.forEach(function (b) { if (b) b.disabled = true; });
     showMsg(msgId, 'Loading ad…', true);
+    // Dark video box + 15s countdown while the ad plays.
+    var adBox = document.getElementById('adVideoBox');
+    var adCount = document.getElementById('adCountdown');
+    var adTimer = null;
+    if (adBox) adBox.classList.add('show');
+    if (adCount) {
+      var secs = 15;
+      adCount.textContent = secs;
+      adTimer = setInterval(function () {
+        secs--;
+        if (adCount) adCount.textContent = Math.max(0, secs);
+        if (secs <= 0) clearInterval(adTimer);
+      }, 1000);
+    }
+    function hideAdBox() {
+      if (adTimer) clearInterval(adTimer);
+      if (adBox) adBox.classList.remove('show');
+    }
 
     function onSuccess() {
       adInFlight = false;
+      hideAdBox();
       btns.forEach(function (b) { if (b) b.disabled = false; });
       state.lastAdAt = Date.now();
       state.adsHour++; state.adsToday++; state.totalAds++;
-      state.balance = Math.round((state.balance + CFG.rewardPerAd) * 100) / 100;
+      addBalance(CFG.rewardPerAd);
       pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
       save(); render();
-      showMsg(msgId, '✅ Ad completed! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
+      showMsg(msgId, '🎉 রিওয়ার্ড যোগ হয়েছে! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
       if (CFG.apiBase) {
         // Connected mode: ask the server to credit (idempotent). The local
         // credit above is demo-mode only; server mode reconciles on next load.
@@ -346,10 +404,11 @@
     }
     function onFail(reason) {
       adInFlight = false;
+      hideAdBox();
       btns.forEach(function (b) { if (b) b.disabled = false; });
       state.lastAdAt = Date.now(); save(); render();
       // Anti-fraud: failed / closed / no-fill ad = NO reward, by design.
-      showMsg(msgId, '❌ Ad failed (' + reason + '). No reward was given — please try again.', false);
+      showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
     }
 
     if (typeof window.showGiga === 'function' && CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) {
@@ -376,7 +435,7 @@
     if (state.checkins.indexOf(today) >= 0) { showMsg('checkinMsg', 'Already checked in today.', false); return; }
     var reward = CFG.checkinRewards[Math.min(state.checkins.length, 6)];
     state.checkins.push(today);
-    state.balance = Math.round((state.balance + reward) * 100) / 100;
+    addBalance(reward);
     pushHistory('Check-in day ' + state.checkins.length, reward, 'Credited');
     save(); render();
     showMsg('checkinMsg', '✅ Checked in! ৳' + reward + ' credited.', true);
@@ -405,7 +464,7 @@
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (res && res.joined) {
         state.tgTaskDone = true;
-        state.balance = Math.round((state.balance + 1) * 100) / 100;
+        addBalance(1);
         pushHistory('Channel join task', 1, 'Credited');
         save(); render();
         showMsg('tgMsg', '✅ Verified — you joined the channel! ৳1.00 credited.', true);
@@ -427,7 +486,7 @@
       if (left <= 0) {
         clearInterval(iv);
         state.webTaskDone = true;
-        state.balance = Math.round((state.balance + 0.5) * 100) / 100;
+        addBalance(0.5);
         pushHistory('Web visit task', 0.5, 'Credited');
         save(); render();
         showMsg('webMsg', '✅ Web visit completed! ৳0.50 credited.', true);
@@ -443,6 +502,24 @@
     try { document.execCommand('copy'); } catch (e) { /* ignore */ }
     if (tg && tg.showAlert) { try { tg.showAlert('Referral link copied!'); return; } catch (e) { /* ignore */ } }
     alert('Referral link copied!');
+  });
+
+  // ---- withdraw: payment method grid (syncs the hidden select) ----
+  document.querySelectorAll('#wdMethodGrid .method').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var m = btn.getAttribute('data-method');
+      if (m === 'more') { showMsg('wdMsg', 'More payment methods are coming soon — please pick one of the listed methods.', false); return; }
+      document.querySelectorAll('#wdMethodGrid .method').forEach(function (b) { b.classList.remove('selected'); });
+      btn.classList.add('selected');
+      var sel = document.getElementById('wdMethod'); if (sel) sel.value = m;
+    });
+  });
+
+  // ---- bell: show/hide the home notice ----
+  var bellBtn = document.getElementById('bellBtn');
+  if (bellBtn) bellBtn.addEventListener('click', function () {
+    var n = document.getElementById('homeNotice');
+    if (n) n.style.display = (n.style.display === 'none') ? '' : 'none';
   });
 
   // ---- withdraw ----
