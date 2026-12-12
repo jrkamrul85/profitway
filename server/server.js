@@ -108,6 +108,10 @@ function verifyInitData(initData) {
   const hash = params.get('hash');
   if (!hash) return false;
   params.delete('hash');
+  // Newer Telegram clients add a `signature` field (Ed25519, for third-party
+  // validation). It must be excluded from the bot-token HMAC data-check
+  // string, otherwise every validation fails with "invalid initData".
+  params.delete('signature');
   const pairs = [];
   for (const [key, value] of params) pairs.push(key + '=' + value);
   pairs.sort();
