@@ -476,6 +476,7 @@
 
   // ---- ads: NO AD = NO REWARD ----
   var adInFlight = false;
+  var adSettledAt = 0; // one click = one ad: ignore re-entry right after an ad settles
   function cooldownLeft() {
     var wait = (CFG.adCooldownSeconds || 15) * 1000;
     var left = Math.ceil((state.lastAdAt + wait - Date.now()) / 1000);
@@ -483,7 +484,7 @@
   }
   function tryWatchAd(msgId) {
     rollover();
-    if (adInFlight) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
+    if (adInFlight || Date.now() - adSettledAt < 2000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
     var cd = cooldownLeft();
     if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
     if (state.adsHour >= CFG.hourlyLimit) { showMsg(msgId, 'Hourly limit reached (50 ads/hour). Try next hour.', false); return; }
@@ -535,7 +536,7 @@
       // Unique reward_id: timestamp + random, so two taps can never share one.
       var rid = 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
       apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd }).then(function (res) {
-        adInFlight = false;
+        adInFlight = false; adSettledAt = Date.now();
         var j = res.body || {};
         if (j.credited) {
           state.adsHour++; state.adsToday++;
