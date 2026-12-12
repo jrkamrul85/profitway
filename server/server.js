@@ -770,6 +770,26 @@ app.get('/admin/withdrawals', async (req, res) => {
 // check-ins, missions, OfferWall and withdrawals merged, newest first.
 // Optional ?telegram_id= (per-user view) and ?type=ad|checkin|mission|
 // offerwall|withdraw. Was demo-only in the panel before this endpoint.
+// User history from the server (source of truth — local copies are replaced).
+app.post('/history', async (req, res) => {
+  const { telegram_id } = req.body || {};
+  if (!telegram_id) return res.status(400).json({ error: 'telegram_id required' });
+  const authErr = initDataError(req, telegram_id);
+  if (authErr) return res.status(authErr.status).json({ error: authErr.error });
+  const rows = [];
+  async function pull(table, map) {
+    const { data } = await supabase.from(table).select('*').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(50);
+    for (const r of data || []) rows.push(map(r));
+  }
+  await pull('ad_events', r => ({ type: 'Ad reward', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }));
+  await pull('checkins', r => ({ type: 'Check-in', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
+  await pull('mission_claims', r => ({ type: 'Mission bonus', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
+  await pull('withdrawals', r => ({ type: 'Withdraw ' + (r.method || ''), amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at }));
+  await pull('transactions', r => ({ type: r.label || 'Transaction', amount: Number(r.amount || 0), status: r.status || '', date: r.created_at }));
+  rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return res.json({ history: rows.slice(0, 50) });
+});
+
 app.get('/admin/history', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });

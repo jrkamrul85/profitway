@@ -317,6 +317,15 @@
       if (typeof b.total_ads === 'number') state.totalAds = b.total_ads;
       state.allowed = b.allowed !== false;
       save(); render();
+      // History comes from the server — replace any stale local copy.
+      apiPost('/history', {}).then(function (h) {
+        if (h.body && Array.isArray(h.body.history)) {
+          state.history = h.body.history.map(function (r) {
+            return { date: new Date(r.date).toLocaleString(), type: r.type, amount: r.amount, status: r.status };
+          });
+          save(); render();
+        }
+      }).catch(function () {});
       if (b.allowed === false) {
         var n = document.getElementById('homeNotice');
         if (n) n.textContent = gateMessage();
