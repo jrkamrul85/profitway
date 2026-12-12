@@ -69,6 +69,16 @@ const supabase = createClient(
 
 const app = express();
 app.use(express.json());
+// CORS — the Mini App (jrkamrul85.github.io) and admin panel call this API
+// cross-origin from the browser; without these headers every fetch fails
+// with "Server unreachable" in the client.
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-telegram-init-data');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 app.set('trust proxy', true); // req.ip is the real client IP behind the host's proxy
 
 // ---- Telegram initData validation (HMAC-SHA256, per Telegram docs) ----
