@@ -1389,3 +1389,13 @@ nav.bottom button.active span{
 }
 .support-btn.channel .support-btn-txt b,.support-btn.channel .support-btn-txt small{color:#fff}
 .support-btn.channel .support-btn-txt small{opacity:.92}
+
+/* Balance card cleanup v40 */
+.bc-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bc-level{font-size:11px;font-weight:700;color:#fff;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.45);padding:3px 10px;border-radius:999px;backdrop-filter:blur(6px);white-space:nowrap}
+.bc-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.bc-stat{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.32);border-radius:14px;padding:9px 12px;backdrop-filter:blur(6px);box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.bc-stat small{display:block;font-size:11.5px;color:rgba(255,255,255,.88)}
+.bc-stat b{font-size:16px;color:#fff}
+.bc-progress{margin-top:14px}
+.bc-hint{font-size:12px;color:rgba(255,255,255,.9);margin-top:6px}
