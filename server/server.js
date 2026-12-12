@@ -68,7 +68,8 @@ const supabase = createClient(
 );
 
 const app = express();
-app.use(express.json());
+// 8mb so a broadcast image (max 5MB binary ≈ 6.7MB base64) fits in JSON.
+app.use(express.json({ limit: '8mb' }));
 // CORS — the Mini App (jrkamrul85.github.io) and admin panel call this API
 // cross-origin from the browser; without these headers every fetch fails
 // with "Server unreachable" in the client.
@@ -286,7 +287,7 @@ function missionDefs(settings) {
   ];
 }
 
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'perf-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'broadcast-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1144,6 +1145,90 @@ app.post('/admin/withdrawals/:id/decide', async (req, res) => {
     if (u.data) await supabase.from('users').update({ balance: Number(u.data.balance || 0) + Number(upd.data.amount) }).eq('telegram_id', upd.data.telegram_id);
   }
   return res.json({ ok: true, withdrawal: upd.data });
+});
+// ---- Broadcast: admin sends a Telegram message (text + optional photo +
+// optional link button) to all users or one user, via the Bot API.
+// Banned users are skipped. Sends run in batches of ~20/second to stay
+// under Telegram's ~30/s limit; blocked/deleted users just count as failed.
+const BROADCAST_MAX_IMAGE = 5 * 1024 * 1024; // 5MB binary
+async function tgBroadcastOne(chatId, text, image, replyMarkup) {
+  try {
+    let r;
+    if (image) {
+      const form = new FormData();
+      form.append('chat_id', String(chatId));
+      if (text) form.append('caption', text.slice(0, 1024));
+      if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
+      form.append('photo', new Blob([image.buffer], { type: image.mime }), 'broadcast.' + image.ext);
+      r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
+    } else {
+      r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096), reply_markup: replyMarkup || undefined })
+      });
+    }
+    const j = await r.json().catch(() => ({}));
+    return !!j.ok;
+  } catch (e) {
+    return false;
+  }
+}
+app.post('/admin/broadcast', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  if (!BOT_TOKEN) return res.status(500).json({ error: 'bot token not configured' });
+  const body = req.body || {};
+  const text = String(body.text || '').trim();
+  // Optional image as a data URL (data:image/jpeg;base64,...), max 5MB.
+  let image = null;
+  if (body.image_base64) {
+    const m = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image_base64));
+    if (!m) return res.status(400).json({ error: 'image must be a jpeg/png/webp/gif data URL' });
+    const buffer = Buffer.from(m[2], 'base64');
+    if (!buffer.length || buffer.length > BROADCAST_MAX_IMAGE) {
+      return res.status(400).json({ error: 'image too large (max 5MB)' });
+    }
+    image = { buffer, mime: 'image/' + m[1], ext: m[1] === 'jpeg' ? 'jpg' : m[1] };
+  }
+  if (!text && !image) return res.status(400).json({ error: 'text or image required' });
+  // Optional link button — https / t.me links only.
+  let replyMarkup = null;
+  const buttonUrl = String(body.button_url || '').trim();
+  if (buttonUrl) {
+    if (!/^https:\/\/[^\s]+$/i.test(buttonUrl)) {
+      return res.status(400).json({ error: 'button link must start with https://' });
+    }
+    const buttonText = String(body.button_text || '').trim().slice(0, 64) || 'খুলুন';
+    replyMarkup = { inline_keyboard: [[{ text: buttonText, url: buttonUrl }]] };
+  }
+  // Recipients: everyone (non-banned) or one telegram_id.
+  let recipients = [];
+  if (body.target === 'all') {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from('users')
+        .select('telegram_id').eq('banned', false)
+        .order('telegram_id', { ascending: true }).range(from, from + 999);
+      if (error) return res.status(500).json({ error: error.message });
+      recipients = recipients.concat((data || []).map(u => u.telegram_id));
+      if (!data || data.length < 1000) break;
+    }
+  } else if (/^\d+$/.test(String(body.target || ''))) {
+    recipients = [Number(body.target)];
+  } else {
+    return res.status(400).json({ error: "target must be 'all' or a telegram_id" });
+  }
+  if (!recipients.length) return res.json({ ok: true, total: 0, sent: 0, failed: 0 });
+  let sent = 0, failed = 0;
+  const BATCH = 20;
+  for (let i = 0; i < recipients.length; i += BATCH) {
+    const results = await Promise.all(
+      recipients.slice(i, i + BATCH).map(id => tgBroadcastOne(id, text, image, replyMarkup))
+    );
+    for (const ok of results) { if (ok) sent++; else failed++; }
+    if (i + BATCH < recipients.length) await new Promise(r => setTimeout(r, 1000));
+  }
+  return res.json({ ok: true, total: recipients.length, sent, failed });
 });
 app.get('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);

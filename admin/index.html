@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -30,6 +30,7 @@
       <button data-tab="history" onclick="showTab('history')"><span class="ic">📜</span>হিস্টোরি</button>
       <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>সেটিংস</button>
       <button data-tab="notices" onclick="showTab('notices')"><span class="ic">📢</span>নোটিস</button>
+      <button data-tab="broadcast" onclick="showTab('broadcast')"><span class="ic">📣</span>ব্রডকাস্ট</button>
     </nav>
     <div class="theme-box">
       <p>🎨 থিম</p>
@@ -246,6 +247,38 @@
         <div class="msg" id="noticeMsg"></div>
       </div>
     </section>
+
+    <section id="tab-broadcast">
+      <div class="card">
+        <h3>📣 ব্রডকাস্ট মেসেজ</h3>
+        <div class="card-sub">বট থেকে ইউজারদের Telegram-এ মেসেজ পাঠান — লেখা, ছবি আর লিংক বাটনসহ। সবাইকে বা নির্দিষ্ট একজনকে পাঠানো যাবে।</div>
+        <label>মেসেজের লেখা</label>
+        <textarea id="bcText" rows="4" placeholder="আসসালামু আলাইকুম! আজকের অফার…"></textarea>
+        <label>ছবি (ঐচ্ছিক, সর্বোচ্চ 5MB)</label>
+        <input id="bcImage" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="bcPickImage(this)">
+        <div id="bcPreview" style="display:none;margin-top:10px">
+          <img id="bcPreviewImg" alt="ছবির প্রিভিউ" style="max-width:100%;max-height:260px;border-radius:12px;border:1.5px solid var(--line)">
+          <div style="margin-top:8px"><button class="btn ghost sm" onclick="bcClearImage()">🗑 ছবি সরান</button></div>
+        </div>
+        <div class="form-grid">
+          <div><label>বাটনের লেখা (ঐচ্ছিক)</label><input id="bcBtnText" placeholder="এখনই খুলুন"></div>
+          <div><label>বাটনের লিংক (ঐচ্ছিক, https://…)</label><input id="bcBtnUrl" placeholder="https://t.me/ProfitWayBD_Bot"></div>
+        </div>
+        <label>কাকে পাঠাবেন</label>
+        <select id="bcTarget" onchange="bcTargetChange()">
+          <option value="all">সবাইকে</option>
+          <option value="one">নির্দিষ্ট একজন ইউজারকে</option>
+        </select>
+        <div id="bcOneWrap" style="display:none">
+          <label>ইউজারের Telegram ID (নাম লিখে খুঁজতেও পারবেন)</label>
+          <input id="bcUserId" list="bcUserList" placeholder="যেমন: 5058201527">
+          <datalist id="bcUserList"></datalist>
+        </div>
+        <button class="btn" id="bcSendBtn" style="margin-top:16px" onclick="sendBroadcast()">📣 পাঠান</button>
+        <div class="msg" id="bcMsg"></div>
+        <p class="muted">ব্যান করা ইউজারদের কাছে যাবে না। যারা বট ব্লক করেছে, তাদের কাছে পৌঁছাবে না — সেটা "ব্যর্থ" হিসেবে গোনা হবে।</p>
+      </div>
+    </section>
   </main>
 </div>
 <div id="modalWrap" class="modal-wrap" style="display:none">
@@ -256,6 +289,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=16"></script>
+<script src="admin.js?v=17"></script>
 </body>
 </html>

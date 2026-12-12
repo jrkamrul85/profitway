@@ -31,7 +31,7 @@
     var el = document.getElementById('tab-' + name);
     if (el) el.classList.add('active');
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === name); });
-    var titles = { dashboard: 'ড্যাশবোর্ড', users: 'ইউজার', referral: 'রেফারেল', tasks: 'টাস্ক', withdraw: 'উইথড্র', history: 'হিস্টোরি', settings: 'সেটিংস', notices: 'নোটিস' };
+    var titles = { dashboard: 'ড্যাশবোর্ড', users: 'ইউজার', referral: 'রেফারেল', tasks: 'টাস্ক', withdraw: 'উইথড্র', history: 'হিস্টোরি', settings: 'সেটিংস', notices: 'নোটিস', broadcast: 'ব্রডকাস্ট' };
     var h = document.getElementById('pageTitle');
     if (h && titles[name]) h.textContent = titles[name];
     var crumb = document.getElementById('pageCrumb');
@@ -575,6 +575,86 @@
         loadLiveHistory(); loadLiveUsers();
       })
       .catch(function () { msg('revokeMsg', 'Check failed — server unreachable.'); });
+  };
+
+  // ---- Broadcast: text + optional image + optional link button ----
+  var bcImageData = ''; // data URL of the picked image (max 5MB)
+  window.bcPickImage = function (input) {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) {
+      toast('❌ ছবি 5MB-এর বেশি — ছোট ছবি দিন।', false);
+      input.value = ''; return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      bcImageData = String(reader.result || '');
+      document.getElementById('bcPreviewImg').src = bcImageData;
+      document.getElementById('bcPreview').style.display = 'block';
+    };
+    reader.readAsDataURL(f);
+  };
+  window.bcClearImage = function () {
+    bcImageData = '';
+    document.getElementById('bcImage').value = '';
+    document.getElementById('bcPreview').style.display = 'none';
+  };
+  window.bcTargetChange = function () {
+    var one = document.getElementById('bcTarget').value === 'one';
+    document.getElementById('bcOneWrap').style.display = one ? 'block' : 'none';
+    if (one) {
+      // Offer known users as suggestions (value = telegram_id).
+      var dl = document.getElementById('bcUserList');
+      dl.innerHTML = (live.users || []).map(function (u) {
+        return '<option value="' + esc(u.telegram_id) + '">' + esc(u.name || u.username || '') + '</option>';
+      }).join('');
+    }
+  };
+  window.sendBroadcast = function () {
+    if (!live.authed) { msg('bcMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন ব্রডকাস্ট পাঠাতে পারবে।'); return; }
+    var text = document.getElementById('bcText').value.trim();
+    var btnText = document.getElementById('bcBtnText').value.trim();
+    var btnUrl = document.getElementById('bcBtnUrl').value.trim();
+    if (!text && !bcImageData) { toast('❌ মেসেজের লেখা বা ছবি — অন্তত একটা দিন।', false); return; }
+    if (btnUrl && !/^https:\/\//i.test(btnUrl)) { toast('❌ বাটনের লিংক https:// দিয়ে শুরু হতে হবে।', false); return; }
+    var target = 'all', who = 'সব ইউজারকে';
+    if (document.getElementById('bcTarget').value === 'one') {
+      target = document.getElementById('bcUserId').value.trim();
+      if (!/^\d+$/.test(target)) { toast('❌ সঠিক Telegram ID দিন।', false); return; }
+      who = 'ইউজার ' + target + '-কে';
+    } else {
+      var n = document.getElementById('statUsers').textContent;
+      who = 'সব ইউজারকে' + (n && n !== '0' ? ' (প্রায় ' + n + ' জন)' : '');
+    }
+    openModal('📣 ব্রডকাস্ট পাঠাবেন?',
+      '<p>' + esc(who) + ' এই মেসেজটা পাঠানো হবে' + (bcImageData ? ' ছবিসহ' : '') + (btnUrl ? ' লিংক বাটনসহ' : '') + '।</p>' +
+      (text ? '<div class="note" style="white-space:pre-wrap">' + esc(text) + '</div>' : ''),
+      '📣 পাঠান',
+      function () {
+        closeModal();
+        var btn = document.getElementById('bcSendBtn');
+        btn.disabled = true; btn.textContent = '⏳ পাঠানো হচ্ছে…';
+        msg('bcMsg', '⏳ পাঠানো হচ্ছে — ইউজার বেশি হলে কিছুক্ষণ লাগতে পারে…');
+        adminFetch('/admin/broadcast', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: text,
+            image_base64: bcImageData || undefined,
+            button_text: btnText || undefined,
+            button_url: btnUrl || undefined,
+            target: target
+          })
+        }).then(function (j) {
+          btn.disabled = false; btn.textContent = '📣 পাঠান';
+          if (j && j.error) { msg('bcMsg', '❌ ' + j.error); toast('❌ ব্রডকাস্ট যায়নি।', false); return; }
+          var line = '✅ পাঠানো হয়েছে: ' + (j.sent || 0) + ' জন, ব্যর্থ: ' + (j.failed || 0) + ' জন (মোট ' + (j.total || 0) + ')';
+          msg('bcMsg', line); toast(line);
+        }).catch(function () {
+          btn.disabled = false; btn.textContent = '📣 পাঠান';
+          msg('bcMsg', '❌ সার্ভারে পৌঁছানো যায়নি — আবার চেষ্টা করুন।');
+          toast('❌ ব্রডকাস্ট যায়নি।', false);
+        });
+      });
   };
 
   // Dashboard (demo numbers; live mode fetches /admin/dashboard)
