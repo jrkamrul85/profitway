@@ -365,7 +365,7 @@
       addBalance(m.bonus);
       pushHistory('Mission: ' + m.label, m.bonus, 'Credited');
       save(); render(); loadMissions();
-      showMsg('missionMsg', '✅ Mission complete! ৳' + m.bonus.toFixed(2) + ' credited (DEMO).', true);
+      showMsg('missionMsg', '✅ মিশন সম্পূর্ণ! ৳' + m.bonus.toFixed(2) + ' যোগ হয়েছে।', true);
       return;
     }
     showMsg('missionMsg', 'Claiming… (server checks your real ad count)', true);
@@ -442,7 +442,7 @@
           // data: { rewardId, userId, projectId, hash, amount, description }
           // Server credits once per rewardId and caps the amount; the client
           // never credits itself.
-          if (!CFG.apiBase) { showMsg('offerwallMsg', '⚠️ Demo mode: OfferWall reward needs the server. No credit given.', false); return; }
+          if (!CFG.apiBase) { showMsg('offerwallMsg', '⚠️ OfferWall এখনো চালু হয়নি।', false); return; }
           apiPost('/offerwall-reward', { reward_id: data.rewardId, amount: data.amount }).then(function (res) {
             var b = res.body || {};
             if (b.credited) {
@@ -616,7 +616,7 @@
     if (!CFG.apiBase) {
       // Demo mode: cannot verify without a server + bot token. Never
       // auto-pass in demo — the user must join, then verify via server.
-      showMsg('tgMsg', '⚠️ Demo mode: server verification is not connected yet. Join the channel, then Verify will be checked by the server (getChatMember). No reward is given without a server check.', false);
+      showMsg('tgMsg', '⚠️ আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন।', false);
       return;
     }
     // apiPost() attaches telegram_id + initData — the old raw fetch sent
@@ -651,7 +651,7 @@
   var webBtn = document.getElementById('webVisitBtn');
   if (webBtn) webBtn.addEventListener('click', function () {
     if (state.webTaskDone) { showMsg('webMsg', 'Already completed ✓', true); return; }
-    showMsg('webMsg', '⏱ Visiting… stay 30 seconds. (Demo: timer runs here.)', true);
+    showMsg('webMsg', '⏱ ভিজিট চলছে… ৩০ সেকেন্ড থাকুন।', true);
     var left = 30;
     var iv = setInterval(function () {
       left--;
@@ -753,7 +753,7 @@
   if (phoneBtn) phoneBtn.addEventListener('click', function () {
     var phone = document.getElementById('phoneInput').value.trim();
     if (!phone) { showMsg('phoneMsg', 'Please enter your phone number.', false); return; }
-    showMsg('phoneMsg', '📲 OTP will be sent to ' + phone + ' once the server is connected. (Demo mode — no SMS sent yet.)', true);
+    showMsg('phoneMsg', '📲 ফোন লগইন শীঘ্রই চালু হবে। এখন Telegram দিয়েই লগইন করুন।', true);
   });
 
   // ---- cooldown ticker + init ----
