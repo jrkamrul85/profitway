@@ -17,6 +17,7 @@
   var adminInitData = '';
   var tgWeb = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
   if (tgWeb && tgWeb.initData) adminInitData = tgWeb.initData;
+  if (!adminInitData) { try { adminInitData = sessionStorage.getItem('pw_admin_init') || ''; } catch (e) {} }
   // Live data from the server (null = the demo arrays below are used).
   var live = { authed: false, users: null, withdrawals: null, history: null, tasks: null };
   var demoUsers = []; // demo data removed (user decision 2026-12-12)

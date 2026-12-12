@@ -771,6 +771,12 @@
   if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBD';
   applyTheme();
   render();
+  // Admin entry inside Telegram: t.me/ProfitWayBD_Bot?startapp=admin
+  // (browser Login Widget popups get blocked by some browsers).
+  if (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param === 'admin' && tg.initData) {
+    try { sessionStorage.setItem('pw_admin_init', tg.initData); } catch (e) {}
+    location.href = 'admin/?v=7';
+  }
   loadMe(); // connected mode: fetch level + country-gate status from server
   maybeShowOfferwall();
 })();
