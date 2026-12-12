@@ -447,10 +447,12 @@
       var icon = t.kind === 'tg_channel' ? '📣' : '🌐';
       var kind = t.kind === 'tg_channel' ? 'Telegram চ্যানেল' : 'ওয়েব ভিজিট';
       return '<div class="row-item"><div class="row-ic">' + icon + '</div>' +
-        '<div class="row-body"><div class="row-title">' + esc(t.title) + '</div>' +
+        '<div class="row-body"><div class="row-title">' + esc(t.title) + (t.active === false ? ' <span class="pill c-status banned">⏸ বন্ধ</span>' : '') + '</div>' +
         '<div class="row-sub">' + kind + (t.kind === 'web_visit' ? ' · ⏱ ' + (Number(t.visit_seconds) || 60) + ' সেকেন্ড' : '') + (t.url ? ' · ' + esc(t.url) : '') + (t.channel_username ? ' · ' + esc(t.channel_username) : '') + '</div></div>' +
         '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div>' +
-        (t.id ? '<button type="button" class="chip" onclick="editTask(' + t.id + ')">✏️ এডিট</button> <button type="button" class="chip" onclick="deleteTask(' + t.id + ')">🗑 মুছুন</button>' : '') + '</div>';
+        (t.id ? '<button type="button" class="chip" onclick="editTask(' + t.id + ')">✏️ এডিট</button> ' + (t.active === false
+          ? '<button type="button" class="chip" onclick="reactivateTask(' + t.id + ')">▶️ চালু করুন</button>'
+          : '<button type="button" class="chip" onclick="deleteTask(' + t.id + ')">⏸ বন্ধ করুন</button>') : '') + '</div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
   }
   window.saveSettings = function (msgId) { msgId = msgId || 'settingsMsg';
@@ -552,12 +554,20 @@
           .catch(function () { toast('❌ টাস্ক আপডেট হয়নি।', false); });
       });
   };
+  // Soft delete: task becomes inactive (users stop seeing it) but every
+  // user's completion history is preserved — nothing is ever deleted.
   window.deleteTask = function (id) {
-    if (!live.authed) { msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক মুছতে পারবে।'); return; }
-    if (!confirm('এই টাস্কটা মুছে ফেলবেন? ইউজারদের কমপ্লিশন রেকর্ডও মুছে যাবে।')) return;
+    if (!live.authed) { msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক বন্ধ করতে পারবে।'); return; }
+    if (!confirm('টাস্ক বন্ধ করুন — হিস্টোরি থাকবে, শুধু টাস্ক বন্ধ হবে। ইউজাররা আর এই টাস্ক দেখবে না, কিন্তু সবার কমপ্লিশন হিস্টোরি থেকে যাবে।')) return;
     adminFetch('/admin/tasks/' + id + '/delete', { method: 'POST', body: '{}' })
-      .then(function () { loadLiveTasks(); msg('taskMsg', '🗑 টাস্ক মুছে ফেলা হয়েছে।'); })
-      .catch(function () { msg('taskMsg', 'Delete failed — server unreachable.'); });
+      .then(function () { loadLiveTasks(); msg('taskMsg', '⏸ টাস্ক বন্ধ করা হয়েছে — হিস্টোরি অক্ষত আছে।'); })
+      .catch(function () { msg('taskMsg', 'বন্ধ করা যায়নি — server unreachable.'); });
+  };
+  window.reactivateTask = function (id) {
+    if (!live.authed) { msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক চালু করতে পারবে।'); return; }
+    adminFetch('/admin/tasks/' + id + '/reactivate', { method: 'POST', body: '{}' })
+      .then(function () { loadLiveTasks(); msg('taskMsg', '▶️ টাস্ক আবার চালু হয়েছে।'); })
+      .catch(function () { msg('taskMsg', 'চালু করা যায়নি — server unreachable.'); });
   };
   // ---- Channel leave check (admin) ----
   // Best-effort: re-checks every completed channel task; if the user left,

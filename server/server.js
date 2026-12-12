@@ -1094,16 +1094,28 @@ app.post('/admin/tasks', async (req, res) => {
   if (ins.error) return res.status(500).json({ error: ins.error.message });
   pubInvalidate(); return res.json({ ok: true, task: ins.data });
 });
-// Admin delete task (POST to avoid CORS DELETE preflight issues).
-// task_completions rows cascade-delete via FK.
+// Admin "delete" task = SOFT delete (user data-protection rule 2026-12-12):
+// set active=false so users no longer see it, but the task row and every
+// user's task_completions history stay intact. Never hard-delete tasks —
+// the FK cascade would wipe completion history.
 app.post('/admin/tasks/:id/delete', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: 'valid task id required' });
-  const del = await supabase.from('tasks').delete().eq('id', id).select().single();
-  if (del.error) return res.status(500).json({ error: del.error.message });
-  pubInvalidate(); return res.json({ ok: true, deleted: del.data });
+  const upd = await supabase.from('tasks').update({ active: false }).eq('id', id).select().single();
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  pubInvalidate(); return res.json({ ok: true, deactivated: upd.data });
+});
+// Reactivate a soft-deleted (inactive) task.
+app.post('/admin/tasks/:id/reactivate', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: 'valid task id required' });
+  const upd = await supabase.from('tasks').update({ active: true }).eq('id', id).select().single();
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  pubInvalidate(); return res.json({ ok: true, task: upd.data });
 });
 app.post('/admin/tasks/:id/update', async (req, res) => {
   const aErr = adminAuth(req);
