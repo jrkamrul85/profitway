@@ -731,7 +731,10 @@
 
   // ---- shared task actions (dynamic server tasks + hardcoded fallback) ----
   function openChannel(username) {
-    var url = 'https://t.me/' + String(username || CFG.channelUsername || '@ProfitWayBDBot').replace('@', '');
+    // Admin may enter @name, name, or a full https://t.me/name link.
+    var name = String(username || CFG.channelUsername || '@ProfitWayBDBot')
+      .replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, '').split(/[/?#]/)[0];
+    var url = 'https://t.me/' + name;
     if (tg) { try { tg.openTelegramLink(url); return; } catch (e) { /* fall through */ } }
     window.open(url, '_blank');
   }
@@ -771,6 +774,7 @@
       if (j.error === 'bd_not_allowed') { showMsg(msgId, gateMessage(), false); return; }
       if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
       var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
       showMsg(msgId, '⏱ সাইটে ৩০ সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
       if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
       window.open(url, '_blank');

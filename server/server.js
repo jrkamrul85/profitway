@@ -373,10 +373,11 @@ app.post('/task-complete', async (req, res) => {
     if (!foundTask.data) return res.status(404).json({ ok: false, error: 'task not found' });
     requestedTask = foundTask.data;
   }
+  const taskChannelName = requestedTask && requestedTask.channel_username
+    ? String(requestedTask.channel_username).replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, '').split(/[/?#]/)[0]
+    : null;
   const taskChannel = requestedTask
-    ? (requestedTask.channel_id || (requestedTask.channel_username
-        ? (String(requestedTask.channel_username).startsWith('@') ? requestedTask.channel_username : '@' + requestedTask.channel_username)
-        : null))
+    ? (requestedTask.channel_id || (taskChannelName ? '@' + taskChannelName : null))
     : null;
   const chatId = taskChannel || CHANNEL_ID || channel;
   if (!chatId) return res.status(500).json({ ok: false, error: 'channel not configured' });
