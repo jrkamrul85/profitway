@@ -233,10 +233,40 @@ function detectCountry(req) {
   const c = h['cf-ipcountry'] || h['x-vercel-ip-country'] || h['x-country'] || '';
   return (typeof c === 'string' && c.length === 2) ? c.toUpperCase() : null;
 }
-function countryBlocked(user, settings, req) {
+// Render sends no country header, so resolve the CURRENT request IP via a
+// free lookup (cached). VPN users must pass: gate on where they are NOW,
+// never on a stale stored country from an earlier session.
+const countryCache = new Map();
+async function currentCountry(req) {
+  const fromHeader = detectCountry(req);
+  if (fromHeader) return fromHeader;
+  const xff = (req.headers && req.headers['x-forwarded-for']) || '';
+  const ip = String(xff).split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+  if (!ip) return null;
+  if (countryCache.has(ip)) return countryCache.get(ip);
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(function () { ctrl.abort(); }, 2500);
+    const r = await fetch('http://ip-api.com/json/' + encodeURIComponent(ip) + '?fields=countryCode', { signal: ctrl.signal });
+    clearTimeout(t);
+    const j = await r.json();
+    const c = j && j.countryCode ? String(j.countryCode).toUpperCase() : null;
+    countryCache.set(ip, c);
+    return c;
+  } catch (e) {
+    return null;
+  }
+}
+async function countryBlocked(user, settings, req) {
   if (settings && settings.bd_allowed) return false;
-  const country = (user && user.country) || detectCountry(req);
-  return country === 'BD';
+  const country = await currentCountry(req);
+  if (country) {
+    if (user && user.country !== country) {
+      supabase.from('users').update({ country }).eq('telegram_id', user.telegram_id).then(function () {}, function () {});
+    }
+    return country === 'BD';
+  }
+  return !!(user && user.country === 'BD');
 }
 function utcDayStart() {
   const d = new Date();
@@ -255,7 +285,7 @@ function missionDefs(settings) {
 }
 
 app.get('/health', (req, res) => res.json({
-  ok: true, app: 'ProfitWay', version: 'hmac-fix-3', time: new Date().toISOString(),
+  ok: true, app: 'ProfitWay', version: 'country-fix-1', time: new Date().toISOString(),
   // Safe diagnostics only — never the secret values themselves.
   bot_token_format_ok: /^\d+:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN || ''),
   bot_id_matches: (BOT_TOKEN || '').split(':')[0] === '9134686155',
@@ -344,7 +374,7 @@ app.post('/task-complete', async (req, res) => {
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
-  if (countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
   // Find the active tg_channel task for this channel; auto-provision the
   // canonical one (৳1.00) if the admin has not created it yet.
   let task = null;
@@ -476,7 +506,7 @@ app.post('/ad-reward', async (req, res) => {
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   // Country gate: foreign-only while bd_allowed is OFF.
-  if (countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
   // Hourly / daily limits (server-side, from ad_events in the last hour/day).
   const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
   const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
@@ -526,7 +556,7 @@ app.post('/withdraw-request', async (req, res) => {
   if (Number(amount) < Number(settings.min_withdraw)) return res.status(400).json({ ok: false, error: 'below minimum withdraw' });
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user || Number(user.balance || 0) < Number(amount)) return res.status(400).json({ ok: false, error: 'insufficient balance' });
-  if (countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
   const ins = await supabase.from('withdrawals').insert({ telegram_id, amount, method, account, status: 'pending' }).select().single();
   if (ins.error) return res.status(500).json({ ok: false, error: ins.error.message });
   const newBalance = Math.round((Number(user.balance) - Number(amount)) * 100) / 100;
@@ -565,7 +595,7 @@ app.post('/me', async (req, res) => {
     country: user.country || detectCountry(req) || 'unknown',
     balance: Number(user.balance || 0), total_ads: user.total_ads || 0,
     level, banned: !!user.banned,
-    allowed: !countryBlocked(user, settings, req),
+    allowed: !(await countryBlocked(user, settings, req)),
     bd_allowed: !!settings.bd_allowed
   });
 });
@@ -607,7 +637,7 @@ app.post('/missions/claim', async (req, res) => {
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
-  if (countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
   // Server-verified: count THIS user's completed ads today from ad_events.
   const dayStart = utcDayStart();
   const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayStart);
@@ -675,7 +705,7 @@ app.post('/offerwall-reward', async (req, res) => {
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
-  if (countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
   const existing = await supabase.from('offerwall_rewards').select('id').eq('reward_id', reward_id).single();
   if (existing.data) return res.json({ credited: false, duplicate: true });
   const cap = Number(settings.offerwall_max_reward || 5);
