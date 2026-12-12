@@ -31,6 +31,8 @@ create table if not exists public.settings (
   offerwall_enabled boolean not null default false,
   offerwall_project_id text not null default '',
   offerwall_max_reward numeric(12,2) not null default 5.00,
+  offerwall_user_share_percent numeric(5,2) not null default 40,
+  offerwall_unit_verified boolean not null default false,
   levels_enabled boolean not null default true,
   one_device_one_account boolean not null default true,
   withdraw_bkash boolean not null default true,
@@ -163,7 +165,9 @@ create table if not exists public.offerwall_rewards (
   id bigserial primary key,
   telegram_id bigint not null references public.users(telegram_id) on delete cascade,
   reward_id text not null unique,
-  amount numeric(12,2) not null,
+  amount numeric(12,2) not null,          -- credited ৳ (raw x share%, capped)
+  raw_amount numeric(14,4),               -- provider-reported amount (audit)
+  user_share_percent numeric(5,2),        -- share applied at credit time
   provider text not null default 'gigapub',
   status text not null default 'credited',
   created_at timestamptz not null default now()

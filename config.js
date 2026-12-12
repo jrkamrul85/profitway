@@ -45,8 +45,10 @@ window.PROFITWAY_CONFIG = {
   // ID (a separate OfferWall project in partner.giga.pub). The button is
   // shown only when the SDK reports offers available.
   offerwallEnabled: false,
-  offerwallProjectId: '',
+  offerwallProjectId: '', // placeholder — Kamrul provides the OfferWall Project ID
   offerwallMaxReward: 5.00,
+  offerwallUserSharePercent: 40, // default only; admin sets the real value
+  offerwallUnitVerified: false,  // credit stays OFF until amount unit is verified
   // Country gate — target users are FOREIGN ONLY; VPN is allowed.
   // bd_allowed is admin-controlled, default OFF (BD users blocked while OFF).
   bdAllowed: false

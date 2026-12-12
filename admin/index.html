@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -26,6 +26,7 @@
       <button data-tab="users" onclick="showTab('users')"><span class="ic">👥</span>ইউজার</button>
       <button data-tab="referral" onclick="showTab('referral')"><span class="ic">🎁</span>রেফারেল</button>
       <button data-tab="tasks" onclick="showTab('tasks')"><span class="ic">📋</span>টাস্ক</button>
+      <button data-tab="offerwall" onclick="showTab('offerwall')"><span class="ic">🎁</span>OfferWall</button>
       <button data-tab="withdraw" onclick="showTab('withdraw')"><span class="ic">💸</span>উইথড্র</button>
       <button data-tab="history" onclick="showTab('history')"><span class="ic">📜</span>হিস্টোরি</button>
       <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>সেটিংস</button>
@@ -168,11 +169,46 @@
         <div class="card-sub">যারা চ্যানেল জয়েন করে রিওয়ার্ড নিয়ে পরে লিভ নিয়েছে, তাদের রিওয়ার্ড কেটে নেবে। (Best-effort: শুধু এই বাটন চাপলেই চেক হয়।)</div>
         <div class="msg" id="revokeMsg"></div>
         <div class="sec-label">📺 মূল চ্যানেল</div>
-        <label>চ্যানেল ইউজারনেম</label><input id="sChannel" value="@ProfitWayBDBot">
+        <label>চ্যানেল ইউজারনেম</label><input id="sChannel" value="@ProfitWayBDBot" oninput="updateChannelLink()">
+        <p class="muted" style="margin:6px 0">🔗 <a id="channelLink" href="https://t.me/ProfitWayBDBot" target="_blank" rel="noopener">https://t.me/ProfitWayBDBot</a></p>
         <button class="btn ghost" onclick="saveSettings('taskSettingsMsg')">💾 চ্যানেল সেভ করুন</button>
         <div class="msg" id="taskSettingsMsg"></div>
         <div class="sec-label">বর্তমান টাস্ক <span class="muted" id="taskCount">—</span></div>
         <div class="row-list" id="taskBody"></div>
+      </div>
+    </section>
+
+    <section id="tab-offerwall">
+      <div class="sec-head"><div><h2>🎁 OfferWall</h2><span class="muted" id="owCount">—</span></div>
+        <button class="btn ghost sm" onclick="loadLiveOfferwall()">🔄 রিফ্রেশ</button></div>
+      <div class="grid" style="margin-bottom:14px">
+        <div class="stat mini hero"><div class="ic-tile">💰</div><b id="owStatRevenue">0</b><span>মোট আয় (Gigapub amount) · Total revenue</span></div>
+        <div class="stat mini"><div class="ic-tile">🎁</div><b id="owStatRewards">৳0</b><span>ইউজার রিওয়ার্ড দেওয়া · User rewards</span></div>
+        <div class="stat mini"><div class="ic-tile">⏳</div><b id="owStatPending">0</b><span>অনুমোদনের অপেক্ষায় · Pending</span></div>
+        <div class="stat mini"><div class="ic-tile">✅</div><b id="owStatApproved">0</b><span>অনুমোদিত কাজ · Approved</span></div>
+      </div>
+      <div class="chips" id="owFilters">
+        <button class="chip active" data-ow-filter="all" onclick="setOwFilter('all')">সব</button>
+        <button class="chip" data-ow-filter="pending" onclick="setOwFilter('pending')">⏳ Pending</button>
+        <button class="chip" data-ow-filter="credited" onclick="setOwFilter('credited')">✅ Approved</button>
+        <button class="chip" data-ow-filter="rejected" onclick="setOwFilter('rejected')">✕ Rejected</button>
+      </div>
+      <div class="row-head ow-grid"><span style="grid-column:1/3">ইউজার ও অফার</span><span class="c-amt">রিওয়ার্ড</span><span class="c-status">স্ট্যাটাস</span><span></span></div>
+      <div class="row-list" id="owBody"></div>
+      <div class="card" style="margin-top:16px">
+        <h3>⚙️ OfferWall সেটিংস</h3>
+        <div class="card-sub">শুধু OfferWall-এর সেটিংস — এখান থেকে বদলালে সার্ভারেই সেভ হবে।</div>
+        <label class="check"><input type="checkbox" id="sOw"><span><b>OfferWall চালু</b><span>Gigapub-এ OfferWall প্রজেক্ট বানানোর আগে OFF রাখবেন।</span></span></label>
+        <label class="check"><input type="checkbox" id="sOwManual" checked><span><b>ম্যানুয়াল অনুমোদন</b><span>ON থাকলে প্রতিটা কাজ Pending থাকবে — আপনি Approve করলেই টাকা যাবে। OFF হলে অটো ক্রেডিট।</span></span></label>
+        <div class="form-grid">
+          <div><label>OfferWall Project ID</label><input id="sOwPid" placeholder="partner.giga.pub থেকে (OfferWall প্রজেক্ট)"></div>
+          <div><label>প্রতি কাজে সর্বোচ্চ রিওয়ার্ড (৳)</label><input id="sOwMax" type="number" step="0.01" value="5.00"></div>
+          <div><label>ইউজারের শেয়ার (%)</label><input id="sOwShare" type="number" step="1" min="0" max="100" value="40"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="sOwUnit"><span><b>রিওয়ার্ডের টাকার একক যাচাই হয়েছে</b><span>Gigapub amount কোন এককে দেয় তা নিশ্চিত না হলে OFF রাখবেন — OFF থাকলে কোনো রিওয়ার্ড ক্রেডিট হবে না (কাজ pending থাকবে, হারাবে না)।</span></span></label>
+        <p class="muted">OfferWall প্রতি কাজ সম্পন্ন হলে টাকা দেয়, প্রতি ভিউতে নয়। ইউজার পাবে মোট আয়ের শেয়ার % (ডিফল্ট ৪০%), সর্বোচ্চ ক্যাপ পর্যন্ত।</p>
+        <button class="btn" style="margin-top:14px" onclick="saveSettings()">💾 OfferWall সেটিংস সেভ করুন</button>
+        <div class="msg" id="owSettingsMsg"></div>
       </div>
     </section>
 
@@ -213,14 +249,6 @@
         <label class="check"><input type="checkbox" id="sLb" checked><span><b>লিডারবোর্ড চালু</b><span>Weekly leaderboard — শুধু ব্যাজ, টাকা নয়।</span></span></label>
         <label class="check"><input type="checkbox" id="sLbPrize"><span><b>লিডারবোর্ড ক্যাশ পুরস্কার</b><span>অ্যাডমিন নিজে হাতে দেবে — ডিফল্ট OFF।</span></span></label>
         <div class="form-grid"><div><label>লিডারবোর্ড পুরস্কারের পরিমাণ (৳)</label><input id="sLbPrizeAmt" type="number" step="0.01" value="0"></div></div>
-
-        <div class="sec-label">🎁 Gigapub OfferWall</div>
-        <label class="check"><input type="checkbox" id="sOw"><span><b>OfferWall চালু</b><span>Gigapub-এ OfferWall প্রজেক্ট বানানোর আগে OFF রাখবেন।</span></span></label>
-        <div class="form-grid">
-          <div><label>OfferWall Project ID</label><input id="sOwPid" placeholder="partner.giga.pub থেকে (OfferWall প্রজেক্ট)"></div>
-          <div><label>প্রতি OfferWall কাজে সর্বোচ্চ রিওয়ার্ড (৳)</label><input id="sOwMax" type="number" step="0.01" value="5.00"></div>
-        </div>
-        <p class="muted">OfferWall প্রতি কাজ সম্পন্ন হলে টাকা দেয়, প্রতি ভিউতে নয়। চালু করার আগে Gigapub ড্যাশবোর্ডে টাকার একক যাচাই করবেন।</p>
 
         <div class="sec-label">⭐ লেভেল</div>
         <label class="check"><input type="checkbox" id="sLevels" checked><span><b>লেভেল চালু</b><span>Badge + name only — কোনো অতিরিক্ত টাকা নয়।</span></span></label>
@@ -290,6 +318,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=20"></script>
+<script src="admin.js?v=21"></script>
 </body>
 </html>

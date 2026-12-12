@@ -80,7 +80,7 @@
   // Balance count-up: animate smoothly from the last shown value.
   var displayedBalance = null, balanceAnim = null;
   function writeBalance(v) {
-    ['balance', 'balance2', 'profileBalance'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(v); });
+    ['balance', 'balance2', 'profileBalance', 'settingsBalance'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = fmt(v); });
   }
   function setBalanceAnimated(target) {
     var from = (displayedBalance === null) ? target : displayedBalance;
@@ -129,7 +129,7 @@
     window.scrollTo(0, 0);
     if (name === 'missions') loadMissions();
     if (name === 'leaderboard') loadLeaderboard();
-    if (name === 'tasks') maybeShowOfferwall();
+    if (name === 'offerwall') maybeShowOfferwall();
   };
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
@@ -157,11 +157,11 @@
     rollover();
     var u = user();
     var name = (u.first_name || 'Guest') + (u.last_name ? ' ' + u.last_name : '');
-    ['userName', 'profileName'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = name; });
+    ['userName', 'profileName', 'settingsName'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = name; });
     var idLine = document.getElementById('userIdLine');
     if (idLine) idLine.textContent = u.id ? ('Telegram ID: ' + u.id) : 'Telegram login';
     var gn = document.getElementById('greetName'); if (gn) gn.textContent = name;
-    ['avatarInitial', 'profileAvatar'].forEach(function (id) { var av = document.getElementById(id); if (av) av.textContent = (name || 'P').charAt(0).toUpperCase(); });
+    ['avatarInitial', 'profileAvatar', 'settingsAvatar'].forEach(function (id) { var av = document.getElementById(id); if (av) av.textContent = (name || 'P').charAt(0).toUpperCase(); });
     var te = document.getElementById('todayEarned'); if (te) te.textContent = fmt(state.todayEarned || 0);
     var ep = document.getElementById('earnProgress');
     if (ep) ep.style.width = Math.min(100, (state.adsToday / CFG.dailyLimit) * 100) + '%';
@@ -394,7 +394,7 @@
     if (empty) {
       var anyVisible = false;
       document.querySelectorAll('#screen-tasks .task-card').forEach(function (el) {
-        if (el.id !== 'offerwallCard' && el.style.display !== 'none') anyVisible = true;
+        if (el.style.display !== 'none') anyVisible = true;
       });
       empty.innerHTML = anyVisible ? '' : '<div class="empty-state"><div style="font-size:34px;">📭</div><b>এখন কোনো টাস্ক নেই</b><small>সব টাস্ক শেষ অথবা নতুন টাস্ক আসেনি। ততক্ষণ Watch &amp; Earn করে আয় করুন।</small><button type="button" class="claim-btn" style="margin-top:10px;" onclick="showScreen(\'earn\')">Watch &amp; Earn-এ যান</button></div>';
     }
@@ -481,6 +481,10 @@
       CFG.offerwallEnabled = !!st.offerwall_enabled;
       if (st.offerwall_project_id) CFG.offerwallProjectId = st.offerwall_project_id;
       if (st.offerwall_max_reward != null) CFG.offerwallMaxReward = Number(st.offerwall_max_reward);
+      if (st.offerwall_user_share_percent != null) CFG.offerwallUserSharePercent = Number(st.offerwall_user_share_percent);
+      CFG.offerwallUnitVerified = !!st.offerwall_unit_verified;
+      var owMax = document.getElementById('owMaxLabel');
+      if (owMax) owMax.textContent = '৳' + Number(CFG.offerwallMaxReward || 5).toFixed(2);
       CFG.withdrawMethods = { bkash: st.withdraw_bkash !== false, nagad: st.withdraw_nagad !== false, rocket: st.withdraw_rocket !== false, recharge: st.withdraw_recharge !== false, binance: st.withdraw_binance !== false };
       applySettingsToUi();
       render();
@@ -504,6 +508,8 @@
     if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
     var chName = document.getElementById('channelName');
     if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBDBot';
+    var supCh = document.getElementById('supportChannelName');
+    if (supCh) supCh.textContent = (CFG.channelUsername || '@ProfitWayBDBot') + ' · আপডেট ও ঘোষণা';
     var fee = document.getElementById('wdFeeLine');
     if (fee) fee.textContent = CFG.withdrawFeePercent > 0 ? ('উইথড্র ফি ' + CFG.withdrawFeePercent + '% কাটা হবে।') : '';
   }
@@ -654,58 +660,104 @@
     }).catch(function () { emptyState('লিডারবোর্ড লোড করা যায়নি।'); });
   };
 
-  // ---- Gigapub OfferWall (button only when offers exist) ----
-  var offerwallSdk = null;
+  // ---- Gigapub OfferWall (own screen, NOT inside Tasks) ----
+  // Official flow (docs.giga.pub/integration-offerwall-guide.html):
+  // loader https://wall.giga.pub/api/v1/loader.js?projectId=ID ->
+  // loadOfferWallSDK({projectId}) -> sdk.open() shows Gigapub's own offer
+  // list; sdk.on('rewardClaim') -> server credits idempotently ->
+  // sdk.confirmReward(rewardId, hash). hasOffers() gates the button;
+  // pending() recovers unconfirmed rewards on app return.
+  // Feature stays OFF (honest empty state) until admin enables it, the
+  // Project ID is set AND the reward amount unit is verified.
+  var offerwallSdk = null, offerwallLoading = false;
+  function owSetState(html, showBtn) {
+    var st = document.getElementById('owState');
+    if (st) st.innerHTML = html;
+    var btn = document.getElementById('offerwallBtn');
+    if (btn) btn.style.display = showBtn ? '' : 'none';
+  }
+  function owEmpty(msg) {
+    owSetState('<div class="empty-state"><div style="font-size:34px;">📭</div><b>এখন কোনো অফার নেই</b><small>' +
+      (msg || 'এই মুহূর্তে আপনার জন্য কোনো অফার নেই। পরে আবার দেখুন — ততক্ষণ Watch &amp; Earn করে আয় করুন।') +
+      '</small><button type="button" class="claim-btn" style="margin-top:10px;" onclick="showScreen(\'earn\')">Watch &amp; Earn-এ যান</button></div>', false);
+  }
+  function owReady() {
+    owSetState('<div class="empty-state"><div style="font-size:34px;">🎁</div><b>অফার তৈরি আছে</b><small>নিচের বাটনে চাপ দিলে অফারের তালিকা খুলবে। কাজ শেষ করে যাচাই হলেই রিওয়ার্ড ব্যালেন্সে যোগ হবে।</small></div>', true);
+  }
+  function owConfigured() {
+    return !!(CFG.offerwallEnabled && CFG.offerwallProjectId &&
+      CFG.offerwallProjectId.indexOf('YOUR_') !== 0 && CFG.offerwallUnitVerified);
+  }
   window.maybeShowOfferwall = function () {
-    var card = document.getElementById('offerwallCard'); if (!card) return;
-    if (!CFG.offerwallEnabled || !CFG.offerwallProjectId || CFG.offerwallProjectId.indexOf('YOUR_') === 0) { card.style.display = 'none'; return; }
+    if (!owConfigured()) { owEmpty('OfferWall শীঘ্রই চালু হচ্ছে। চালু হলে এখানেই অফারের তালিকা দেখতে পাবেন।'); return; }
+    if (offerwallSdk) { refreshOwOffers(); return; }
+    if (offerwallLoading) return;
+    offerwallLoading = true;
+    owSetState('<div class="empty-state"><div style="font-size:34px;">⏳</div><b>অফার খোঁজা হচ্ছে…</b><small>এক মুহূর্ত অপেক্ষা করুন।</small></div>', false);
     if (typeof window.loadOfferWallSDK !== 'function') {
-      // Lazy-load the public OfferWall loader, then initialise once.
       var sc = document.createElement('script');
-      sc.src = 'https://wall.giga.pub/api/v1/loader.js';
+      sc.src = 'https://wall.giga.pub/api/v1/loader.js?projectId=' + encodeURIComponent(CFG.offerwallProjectId);
+      sc.async = true;
       sc.onload = initOfferwall;
+      sc.onerror = function () { offerwallLoading = false; owEmpty(); };
       document.head.appendChild(sc);
       return;
     }
     initOfferwall();
   };
+  function refreshOwOffers() {
+    var has = false;
+    try { has = typeof offerwallSdk.hasOffers === 'function' && offerwallSdk.hasOffers(); } catch (e) { has = false; }
+    if (has) owReady(); else owEmpty();
+  }
+  function handleOwClaim(data) {
+    if (!data || data.rewardId == null) return;
+    if (!CFG.apiBase) { showMsg('offerwallMsg', '⚠️ OfferWall এখনো চালু হয়নি।', false); return; }
+    showMsg('offerwallMsg', '⏳ রিওয়ার্ড যাচাই হচ্ছে…', true);
+    apiPost('/offerwall-reward', { reward_id: data.rewardId, amount: data.amount, hash: data.hash || '', description: data.description || '' }).then(function (res) {
+      var b = res.body || {};
+      if (b.credited) {
+        state.balance = b.balance;
+        pushHistory('OfferWall task', b.amount, 'Credited');
+        save(); render();
+        showMsg('offerwallMsg', '✅ OfferWall রিওয়ার্ড ৳' + Number(b.amount).toFixed(2) + ' ব্যালেন্সে যোগ হয়েছে!', true);
+        try { offerwallSdk.confirmReward(data.rewardId, data.hash); } catch (e) { /* ignore */ }
+      } else if (b.pending) {
+        // Recorded, waiting for approval — do NOT confirm to Gigapub yet;
+        // after approval the next pending() drain confirms it.
+        showMsg('offerwallMsg', '⏳ কাজ জমা হয়েছে — যাচাই শেষে রিওয়ার্ড ব্যালেন্সে যোগ হবে।', true);
+      } else if (b.duplicate) {
+        // Already credited earlier — confirm so Gigapub stops re-sending it.
+        showMsg('offerwallMsg', 'এই কাজের রিওয়ার্ড আগেই যোগ হয়েছে।', false);
+        try { offerwallSdk.confirmReward(data.rewardId, data.hash); } catch (e) { /* ignore */ }
+      } else {
+        // Not credited (e.g. unit not verified) — do NOT confirm; the claim
+        // stays pending and is recovered via pending() on next launch.
+        showMsg('offerwallMsg', '⏳ রিওয়ার্ড এখনো যাচাই হয়নি — যাচাই হলেই ব্যালেন্সে যোগ হবে।', false);
+      }
+    }).catch(function () { showMsg('offerwallMsg', '❌ সার্ভারে পৌঁছানো যায়নি — রিওয়ার্ড হারাবে না, পরের বার অ্যাপ খুললে আবার যাচাই হবে।', false); });
+  }
   function initOfferwall() {
-    if (offerwallSdk || typeof window.loadOfferWallSDK !== 'function') return;
+    if (offerwallSdk || typeof window.loadOfferWallSDK !== 'function') { offerwallLoading = false; return; }
     (window.loadGigaSDKCallbacks || (window.loadGigaSDKCallbacks = [])).push(function () {
       window.loadOfferWallSDK({ projectId: CFG.offerwallProjectId }).then(function (sdk) {
-        offerwallSdk = sdk;
-        sdk.on('rewardClaim', function (data) {
-          // data: { rewardId, userId, projectId, hash, amount, description }
-          // Server credits once per rewardId and caps the amount; the client
-          // never credits itself.
-          if (!CFG.apiBase) { showMsg('offerwallMsg', '⚠️ OfferWall এখনো চালু হয়নি।', false); return; }
-          apiPost('/offerwall-reward', { reward_id: data.rewardId, amount: data.amount }).then(function (res) {
-            var b = res.body || {};
-            if (b.credited) {
-              state.balance = b.balance;
-              pushHistory('OfferWall task', b.amount, 'Credited');
-              save(); render();
-              showMsg('offerwallMsg', '✅ OfferWall reward ৳' + b.amount + ' credited!', true);
-              try { sdk.confirmReward(data.rewardId, data.hash); } catch (e) { /* ignore */ }
-            } else if (b.duplicate) {
-              showMsg('offerwallMsg', 'Already credited for this task.', false);
-            } else {
-              showMsg('offerwallMsg', '❌ ' + (b.error || 'Reward not credited.'), false);
-            }
-          }).catch(function () { showMsg('offerwallMsg', '❌ Server unreachable — reward not credited yet. It will be recovered on next launch (pending rewards).', false); });
-        });
-        // Recover unconfirmed rewards from a previous session, then show the
-        // button only when offers actually exist.
-        try { if (typeof sdk.pending === 'function') sdk.pending(); } catch (e) { /* ignore */ }
-        var card = document.getElementById('offerwallCard');
-        if (card) card.style.display = (typeof sdk.hasOffers === 'function' && sdk.hasOffers()) ? 'block' : 'none';
-      }).catch(function () { /* OfferWall unavailable — card stays hidden */ });
+        offerwallSdk = sdk; offerwallLoading = false;
+        sdk.on('rewardClaim', handleOwClaim);
+        // Recover unconfirmed rewards from a previous session.
+        try {
+          var p = typeof sdk.pending === 'function' ? sdk.pending() : null;
+          var drain = function (list) { (list || []).forEach(handleOwClaim); };
+          if (p && typeof p.then === 'function') p.then(drain).catch(function () {});
+          else if (Array.isArray(p)) drain(p);
+        } catch (e) { /* ignore */ }
+        refreshOwOffers();
+      }).catch(function () { offerwallLoading = false; owEmpty(); });
     });
   }
   var owBtn = document.getElementById('offerwallBtn');
   if (owBtn) owBtn.addEventListener('click', function () {
     if (offerwallSdk && typeof offerwallSdk.open === 'function') offerwallSdk.open();
-    else showMsg('offerwallMsg', 'OfferWall is loading… please try again in a moment.', false);
+    else showMsg('offerwallMsg', 'অফার লোড হচ্ছে… একটু পরে আবার চেষ্টা করুন।', false);
   });
 
   // ---- ads: NO AD = NO REWARD ----
@@ -887,6 +939,7 @@
     if (tg) { try { tg.openTelegramLink(url); return; } catch (e) { /* fall through */ } }
     window.open(url, '_blank');
   }
+  window.openProfitWayChannel = function () { openChannel(CFG.channelUsername); };
   // TG join tasks have NO timer: join, come back, Verify — backend
   // membership check completes in 1-2s; button shows a loading state.
   function verifyTgTask(task, msgId, btn) {
@@ -1105,7 +1158,7 @@
       showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Payment after approval.', true);
       return;
     }
-    apiPost('/withdraw-request', { amount: amt, method: method, account: account }).then(function (res) {
+    apiPost('/withdraw-request', { amount: amt, method: method, account: account, account_name: (document.getElementById('wdName') || {}).value ? document.getElementById('wdName').value.trim() : '' }).then(function (res) {
       var j = res.body || {};
       if (j.ok) {
         if (typeof j.balance === 'number') state.balance = j.balance;
@@ -1151,18 +1204,21 @@
       });
     }
   } catch (e) {}
-  // Profile edit (approved design): area + saved payment number, local only.
+  // Profile edit: withdrawal name + payment address/number, local only.
+  // Auto-fills the withdraw form (name + account) on open and on save.
   try {
     var savedProfile = JSON.parse(localStorage.getItem('pw_profile') || '{}');
-    var ea = document.getElementById('editArea'); if (ea && savedProfile.area) ea.value = savedProfile.area;
+    var en = document.getElementById('editWdName'); if (en && savedProfile.wdName) en.value = savedProfile.wdName;
     var ep = document.getElementById('editPayNumber'); if (ep && savedProfile.pay) ep.value = savedProfile.pay;
     var wdAcc = document.getElementById('wdAccount'); if (wdAcc && savedProfile.pay && !wdAcc.value) wdAcc.value = savedProfile.pay;
+    var wdNm = document.getElementById('wdName'); if (wdNm && savedProfile.wdName && !wdNm.value) wdNm.value = savedProfile.wdName;
     var psb = document.getElementById('profileSaveBtn');
     if (psb) psb.addEventListener('click', function () {
-      var data = { area: ea ? ea.value.trim() : '', pay: ep ? ep.value.trim() : '' };
+      var data = { wdName: en ? en.value.trim() : '', pay: ep ? ep.value.trim() : '' };
       try { localStorage.setItem('pw_profile', JSON.stringify(data)); } catch (e) {}
       if (wdAcc && data.pay) wdAcc.value = data.pay;
-      showMsg('profileSaveMsg', '✅ সেভ হয়েছে।', true);
+      if (wdNm && data.wdName) wdNm.value = data.wdName;
+      showMsg('profileSaveMsg', '✅ সেভ হয়েছে — উইথড্র ফর্মে অটো বসবে।', true);
     });
   } catch (e) {}
   applyTheme();

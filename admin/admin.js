@@ -46,7 +46,7 @@
     } catch (e) {}
   }
   // Live data from the server (null = the demo arrays below are used).
-  var live = { authed: false, users: null, withdrawals: null, history: null, tasks: null };
+  var live = { authed: false, users: null, withdrawals: null, history: null, tasks: null, offerwall: null, offerwallStats: null };
   var demoUsers = []; // demo data removed (user decision 2026-12-12)
   var demoWithdrawals = []; // demo data removed (user decision 2026-12-12)
   // All transactions (demo) — ad rewards, check-ins, missions, referrals, withdrawals.
@@ -58,7 +58,7 @@
     var el = document.getElementById('tab-' + name);
     if (el) el.classList.add('active');
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === name); });
-    var titles = { dashboard: 'ড্যাশবোর্ড', users: 'ইউজার', referral: 'রেফারেল', tasks: 'টাস্ক', withdraw: 'উইথড্র', history: 'হিস্টোরি', settings: 'সেটিংস', notices: 'নোটিস', broadcast: 'ব্রডকাস্ট' };
+    var titles = { dashboard: 'ড্যাশবোর্ড', users: 'ইউজার', referral: 'রেফারেল', tasks: 'টাস্ক', offerwall: 'OfferWall', withdraw: 'উইথড্র', history: 'হিস্টোরি', settings: 'সেটিংস', notices: 'নোটিস', broadcast: 'ব্রডকাস্ট' };
     var h = document.getElementById('pageTitle');
     if (h && titles[name]) h.textContent = titles[name];
     var crumb = document.getElementById('pageCrumb');
@@ -273,7 +273,7 @@
   }
   var lastLiveLoad = 0;
   function loadLiveAll() { lastLiveLoad = Date.now();
-    loadLiveUsers(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings();
+    loadLiveUsers(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings(); loadLiveOfferwall();
   }
   function loadLiveUsers() {
     adminFetch('/admin/users?limit=100').then(function (d) { live.users = d.users || []; renderUsers(); }).catch(function () {});
@@ -302,14 +302,24 @@
       set('sLb', s.leaderboard_enabled); set('sLbPrize', s.leaderboard_prize_enabled);
       set('sLbPrizeAmt', s.leaderboard_prize_amount); set('sOw', s.offerwall_enabled);
       set('sOwPid', s.offerwall_project_id); set('sOwMax', s.offerwall_max_reward);
+      set('sOwShare', s.offerwall_user_share_percent); set('sOwUnit', s.offerwall_unit_verified);
+      set('sOwManual', s.offerwall_manual_approval !== false);
       set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
       set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
-      set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username);
+      set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username); updateChannelLink();
     }).catch(function () {});
   }
 
+  window.updateChannelLink = function () {
+    var inp = document.getElementById('sChannel');
+    var a = document.getElementById('channelLink');
+    if (!inp || !a) return;
+    var name = String(inp.value || '').replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, '').split(/[/?#]/)[0];
+    var url = 'https://t.me/' + (name || 'ProfitWayBDBot');
+    a.href = url; a.textContent = url;
+  };
   window.renderUsers = function () {
     var q = (document.getElementById('userSearch').value || '').toLowerCase();
     var body = document.getElementById('usersBody');
@@ -413,6 +423,66 @@
     }
     var w = demoWithdrawals.find(function (x) { return x.id === id; });
     if (w) { w.status = decision; renderWithdrawals(); }
+  };
+
+  // ---------- OfferWall approvals ----------
+  var owFilter = 'all';
+  window.setOwFilter = function (f) {
+    owFilter = f;
+    document.querySelectorAll('#owFilters .chip').forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('data-ow-filter') === f);
+    });
+    renderOfferwall();
+  };
+  function loadLiveOfferwall() {
+    adminFetch('/admin/offerwall?limit=100').then(function (d) {
+      live.offerwall = d.conversions || [];
+      live.offerwallStats = d.stats || null;
+      renderOfferwall();
+    }).catch(function () {});
+  }
+  window.loadLiveOfferwall = loadLiveOfferwall;
+  function renderOfferwall() {
+    var body = document.getElementById('owBody'); if (!body) return;
+    var src = live.offerwall || [];
+    var st = live.offerwallStats || {};
+    var set = function (id, v) { var e = document.getElementById(id); if (e) e.textContent = v; };
+    set('owStatRevenue', Number(st.total_revenue || 0).toFixed(2));
+    set('owStatRewards', '৳' + Number(st.user_rewards || 0).toFixed(2));
+    set('owStatPending', st.pending_count || 0);
+    set('owStatApproved', st.approved_count || 0);
+    var rows = src.filter(function (r) { return owFilter === 'all' || r.status === owFilter; });
+    var count = document.getElementById('owCount');
+    if (count) count.textContent = rows.length + 'টি কাজ · মোট ' + src.length + 'টি';
+    body.innerHTML = rows.map(function (r) {
+      var initial = (r.name || '?').charAt(0).toUpperCase();
+      var pillCls = r.status === 'pending' ? 'pending' : r.status === 'credited' ? 'approved' : 'rejected';
+      var pillTxt = r.status === 'pending' ? '⏳ Pending' : r.status === 'credited' ? '✅ Approved' : '✕ Rejected';
+      var actions = r.status === 'pending'
+        ? '<div class="row-actions c-actions"><button class="btn sm ok" onclick="decideOw(' + r.id + ',\'approve\')">✓ Approve</button> <button class="btn sm danger" onclick="decideOw(' + r.id + ',\'reject\')">✕ Reject</button></div>'
+        : '<div class="row-actions c-actions"></div>';
+      return '<div class="row-item ow-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
+        '<div class="row-body c-name"><div class="row-title">' + esc(r.name || 'User') + ' <span class="muted">@' + esc(r.username || '') + '</span></div>' +
+        '<div class="row-sub">' + esc(r.description || 'OfferWall task') + ' · ID ' + r.telegram_id + ' · 🕐 ' + esc(r.created_at || '—') + '</div></div>' +
+        '<div class="row-amt c-amt">৳' + Number(r.amount || 0).toFixed(2) + '</div>' +
+        '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
+    }).join('') || '<div class="empty"><div class="big">🎁</div><b>কোনো OfferWall কাজ নেই।</b>ইউজার কাজ শেষ করলেই এখানে আসবে।</div>';
+  }
+  window.decideOw = function (id, decision) {
+    var row = (live.offerwall || []).find(function (r) { return r.id === id; });
+    var label = decision === 'approve' ? '✅ Approve' : '✕ Reject';
+    openModal(label + ' — OfferWall কাজ',
+      '<p class="muted">' + esc(row ? (row.name || 'User') : 'User') + ' · রিওয়ার্ড <b>৳' + Number(row ? row.amount : 0).toFixed(2) + '</b>' +
+      (decision === 'approve' ? ' — Approve করলেই টাকা ইউজারের ব্যালেন্সে যাবে।' : ' — Reject করলে টাকা যাবে না, রেকর্ড থেকে যাবে।') + '</p>',
+      label, function () {
+        closeModal();
+        adminFetch('/admin/offerwall/' + id + '/' + decision, { method: 'POST', body: '{}' })
+          .then(function (d) {
+            if (d && d.error) { toast('❌ ' + d.error, false); return; }
+            toast(decision === 'approve' ? '✅ Approve হয়েছে — টাকা ব্যালেন্সে গেছে' : '✕ Reject হয়েছে');
+            loadLiveOfferwall(); loadLiveUsers(); loadLiveHistory();
+          }).catch(function () { toast('❌ সার্ভারে পৌঁছানো যায়নি', false); });
+      });
   };
   // ---------- History (all transactions) ----------
   var histFilter = 'all'; // all | income | withdraw | refer | mission
@@ -538,6 +608,9 @@
         offerwall_enabled: document.getElementById('sOw').checked,
         offerwall_project_id: document.getElementById('sOwPid').value.trim(),
         offerwall_max_reward: parseFloat(document.getElementById('sOwMax').value),
+        offerwall_user_share_percent: parseFloat(document.getElementById('sOwShare').value),
+        offerwall_unit_verified: document.getElementById('sOwUnit').checked,
+        offerwall_manual_approval: document.getElementById('sOwManual').checked,
         levels_enabled: document.getElementById('sLevels').checked,
         one_device_one_account: document.getElementById('sOneDevice').checked,
         withdraw_bkash: document.getElementById('sBkash').checked,

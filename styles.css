@@ -1178,3 +1178,196 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 /* Bigger readable gate toast (VPN notice) */
 .msg.msg-big{font-size:15.5px;line-height:1.55;padding:14px 16px;font-weight:700;border:2px solid #f59e0b;background:#fffbeb;color:#78350f;border-radius:14px;}
+
+/* ---- OfferWall own screen (approved tokens/themes) ---- */
+.ow-hero { background: linear-gradient(135deg, var(--brand-mid), var(--brand) 55%, var(--brand-deep)); color: #fff; border-radius: var(--radius); padding: 18px 16px; text-align: center; box-shadow: 0 8px 20px rgba(0,0,0,.14); }
+.ow-hero-ic { font-size: 38px; line-height: 1.1; }
+.ow-hero b { font-family: "Baloo Da 2", "Hind Siliguri", sans-serif; font-size: 18px; display: block; margin-top: 4px; }
+.ow-hero small { display: block; opacity: .92; font-size: 12.5px; line-height: 1.55; margin-top: 4px; }
+.ow-steps { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.ow-step { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 13px; padding: 11px 12px; }
+.ow-step-n { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-deep); font-family: "Baloo Da 2", sans-serif; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.ow-step b { display: block; font-size: 13.5px; }
+.ow-step small { color: var(--muted); font-size: 12px; line-height: 1.5; display: block; }
+
+/* ---- Support page: minimal clean white ---- */
+.support-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 2px 10px rgba(13,27,42,.05)}
+.support-head{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.support-ic{width:46px;height:46px;border-radius:14px;background:var(--brand-soft);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+.support-head b{display:block;font-size:16px}
+.support-head small{color:var(--muted);font-size:12.5px;line-height:1.45;display:block}
+.support-btn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px;cursor:pointer;font:inherit;color:var(--ink);transition:transform .12s ease,border-color .2s ease,box-shadow .2s ease}
+.support-btn:active{transform:scale(.985)}
+.support-btn.channel{background:linear-gradient(135deg,var(--brand),var(--brand-mid));border-color:transparent;color:#fff;box-shadow:0 6px 16px rgba(220,38,38,.25)}
+.support-btn-ic{width:38px;height:38px;border-radius:11px;background:var(--brand-soft);display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}
+.support-btn.channel .support-btn-ic{background:rgba(255,255,255,.22)}
+.support-btn-txt{flex:1;min-width:0}
+.support-btn-txt b{display:block;font-size:14.5px}
+.support-btn-txt small{display:block;font-size:12px;opacity:.75}
+.support-btn .chev{color:#a89faa;font-size:18px}
+.support-btn.channel .chev{color:rgba(255,255,255,.85)}
+.support-faq{margin-top:6px;border-top:1px solid #f1eef1}
+.support-faq details{border-bottom:1px solid #f1eef1;padding:11px 2px}
+.support-faq summary{font-weight:600;font-size:13.5px;cursor:pointer;list-style:none}
+.support-faq summary::-webkit-details-marker{display:none}
+.support-faq summary::after{content:'›';float:right;color:#a89faa}
+.support-faq details[open] summary::after{transform:rotate(90deg)}
+.support-faq p{margin:6px 0 2px;color:var(--muted);font-size:12.5px;line-height:1.55}
+
+/* ---- Settings: profile summary header ---- */
+.settings-profile{display:flex;align-items:center;gap:13px;background:linear-gradient(135deg,var(--brand),var(--brand-mid));color:#fff;border-radius:18px;padding:16px;margin-bottom:6px;cursor:pointer;box-shadow:0 8px 20px rgba(220,38,38,.22)}
+.settings-avatar{width:52px;height:52px;border-radius:16px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
+.settings-profile-txt{flex:1;min-width:0}
+.settings-profile-txt b{display:block;font-size:17px;line-height:1.25}
+.settings-profile-txt small{display:block;font-size:12.5px;opacity:.88}
+.settings-profile .chev{font-size:20px;opacity:.85}
+
+/* ============================================================
+   FINAL POLISH 2026-12-12 — 3D + glassy finishing layer.
+   Glassmorphism (translucent surfaces + glossy top highlights),
+   layered depth shadows, subtle gradients. Brand tokens and
+   themes unchanged. Backdrop blur ONLY on the fixed bottom nav
+   and small floating pills (never on long lists) for perf.
+   ============================================================ */
+
+/* Ambient page backdrop: soft brand-tinted glows over the base bg */
+body{
+  background:
+    radial-gradient(560px 320px at 85% -60px, color-mix(in srgb, var(--brand-mid) 16%, transparent), transparent 65%),
+    radial-gradient(480px 300px at -80px 32%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 65%),
+    linear-gradient(180deg, #f4f7fa 0%, var(--bg) 220px, var(--bg) 100%);
+  background-attachment: fixed;
+}
+
+/* Glass cards: translucent white, bright top edge, layered depth */
+.card,.task-card,.row-item,.menu-list,.support-card,.stat-box,.ref-card,.bonus-card{
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.78));
+  border: 1px solid rgba(255,255,255,.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -1px 0 rgba(13,27,42,.04),
+    0 1px 2px rgba(13,27,42,.05),
+    0 10px 24px -10px rgba(13,27,42,.16);
+}
+.card,.task-card{ border-radius: 18px; }
+
+/* Balance / hero cards: deeper 3D, glossy sheen sweep on top half */
+.balance-card,.settings-profile,.ow-hero{
+  background-image:
+    linear-gradient(180deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,.06) 42%, rgba(0,0,0,.10) 100%),
+    linear-gradient(135deg, var(--brand-mid), var(--brand) 55%, var(--brand-deep));
+  border: 1px solid rgba(255,255,255,.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.55),
+    inset 0 -10px 18px -10px rgba(0,0,0,.35),
+    0 14px 30px -10px color-mix(in srgb, var(--brand) 55%, transparent),
+    0 4px 10px rgba(13,27,42,.14);
+}
+.balance-amount,.amount{ text-shadow: 0 2px 10px rgba(0,0,0,.22); }
+
+/* Buttons: raised glossy 3D, compress on press */
+.btn,.claim-btn,.splash-btn,.support-btn.channel{
+  background-image: linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,0) 46%, rgba(0,0,0,.12) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.55),
+    inset 0 -2px 0 rgba(0,0,0,.16),
+    0 8px 18px -6px color-mix(in srgb, var(--brand) 60%, transparent),
+    0 2px 5px rgba(13,27,42,.12);
+  transition: transform .08s ease, box-shadow .08s ease, filter .15s ease;
+}
+.btn:active,.claim-btn:active,.splash-btn:active{ transform: translateY(2px) scale(.995); filter: brightness(.97); }
+.btn-white,.btn-outline-white{
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -2px 0 rgba(13,27,42,.08),
+    0 6px 16px -6px rgba(0,0,0,.35);
+}
+
+/* Icon tiles + avatars: glossy depth */
+.avatar,.profile-avatar,.menu-icon,.task-icon,.ad-icon,.method-icon,.support-ic,.ow-hero-ic,.vpn-gate-ic,.settings-avatar{
+  background-image: linear-gradient(180deg, rgba(255,255,255,.32), rgba(255,255,255,0) 50%, rgba(0,0,0,.10));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.55),
+    inset 0 -3px 6px -3px rgba(0,0,0,.28),
+    0 6px 14px -6px rgba(13,27,42,.35);
+}
+.icon-btn,.bell-btn,.back-btn{
+  background: linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,.72));
+  border: 1px solid rgba(255,255,255,.9);
+  box-shadow: inset 0 1px 0 #fff, 0 6px 14px -6px rgba(13,27,42,.28);
+}
+
+/* Home menu tiles: lift + press feedback */
+.menu-item{ transition: transform .1s ease; }
+.menu-item:active{ transform: scale(.96); }
+.menu-list .ml{ transition: background .15s ease; }
+.menu-list .ml:active{ background: var(--brand-soft); }
+
+/* Chips, pills, presets, theme options: glassy raised */
+.chip,.pill,.preset,.filter-chips button,.theme-opt,.method,.day,.badge,.level-chip{
+  background-image: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 55%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 4px 10px -5px rgba(13,27,42,.30);
+}
+.preset:active,.chip:active,.theme-opt:active{ transform: translateY(1px); }
+
+/* Inputs: soft inset glass well */
+.field input,.field select,.field textarea,.link-box{
+  background: linear-gradient(180deg, rgba(238,242,245,.85), rgba(255,255,255,.9));
+  box-shadow: inset 0 2px 5px rgba(13,27,42,.08), inset 0 -1px 0 rgba(255,255,255,.9);
+}
+.field input:focus,.field select:focus,.field textarea:focus{
+  box-shadow: inset 0 2px 5px rgba(13,27,42,.06), 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+/* Progress bars: glossy fill */
+.progress{ box-shadow: inset 0 2px 4px rgba(13,27,42,.14); overflow: hidden; }
+.progress > *{
+  background-image: linear-gradient(180deg, rgba(255,255,255,.45), rgba(255,255,255,0) 55%, rgba(0,0,0,.10));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+
+/* Notice: warm glass */
+.notice{
+  background: linear-gradient(180deg, rgba(255,251,235,.95), rgba(255,243,199,.85));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 8px 18px -10px rgba(217,119,6,.45);
+}
+
+/* Bottom nav: true glass bar (small fixed area — blur is safe here) */
+nav.bottom{
+  background: rgba(255,255,255,.78);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  border-top: 1px solid rgba(255,255,255,.85);
+  box-shadow: 0 -8px 28px -12px rgba(13,27,42,.28), inset 0 1px 0 rgba(255,255,255,.9);
+}
+nav.bottom button{ transition: transform .1s ease, color .15s ease; }
+nav.bottom button:active{ transform: scale(.93); }
+nav.bottom button.active span{
+  filter: drop-shadow(0 4px 8px color-mix(in srgb, var(--brand) 45%, transparent));
+}
+
+/* Floating timer pill: dark glass */
+.web-timer-pill{
+  background: rgba(13,27,42,.82);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 12px 28px -8px rgba(0,0,0,.45);
+}
+
+/* Splash: glossy logo depth */
+.splash-logo{
+  background-image: linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0) 50%, rgba(0,0,0,.14));
+  box-shadow:
+    inset 0 2px 0 rgba(255,255,255,.6),
+    inset 0 -8px 16px -8px rgba(0,0,0,.35),
+    0 22px 44px -14px color-mix(in srgb, var(--brand) 65%, transparent);
+}
+
+/* Podium / rank: medal depth */
+.pod,.rank-1{ box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 12px 26px -12px rgba(13,27,42,.35); }
+
+/* Reduced motion respect */
+@media (prefers-reduced-motion: reduce){
+  .btn,.claim-btn,.menu-item,nav.bottom button{ transition: none; }
+}

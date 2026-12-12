@@ -309,6 +309,7 @@ function pubCached(k){const c=pubCache[k];return c&&Date.now()-c.at<30000?c.val:
 function pubStore(k,v){pubCache[k]={val:v,at:Date.now()};}
 function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCache=null;}
 const SETTINGS_DEFAULTS = {
+  offerwall_user_share_percent: 40, offerwall_unit_verified: false, offerwall_manual_approval: true,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
   withdraw_fee_percent: 0, withdraw_presets: '100,200,500'
@@ -325,6 +326,7 @@ async function getSettings() {
     missions_enabled: true, mission_bonus_10: 0.50, mission_bonus_50: 1.00, mission_bonus_100: 2.00,
     leaderboard_enabled: true, leaderboard_prize_enabled: false, leaderboard_prize_amount: 0,
     offerwall_enabled: false, offerwall_project_id: '', offerwall_max_reward: 5.00,
+    offerwall_user_share_percent: 40, offerwall_unit_verified: false, offerwall_manual_approval: true,
     levels_enabled: true
   });
 }
@@ -625,7 +627,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   res.setHeader('Cache-Control', 'public, max-age=30');
@@ -699,7 +701,7 @@ app.post('/ad-reward', async (req, res) => {
 
 // ---- 3. Withdraw request ----
 app.post('/withdraw-request', async (req, res) => {
-  const { telegram_id, amount, method, account } = req.body || {};
+  const { telegram_id, amount, method, account, account_name } = req.body || {};
   if (!telegram_id || !amount || !method || !account) return res.status(400).json({ ok: false, error: 'telegram_id, amount, method, account required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
@@ -715,7 +717,8 @@ app.post('/withdraw-request', async (req, res) => {
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
   const feePct = Number(settings.withdraw_fee_percent || 0);
   const feeNote = feePct > 0 ? ('Fee ' + feePct + '% = ৳' + (Number(amount) * feePct / 100).toFixed(2) + ', payout ৳' + (Number(amount) * (100 - feePct) / 100).toFixed(2)) : null;
-  const ins = await supabase.from('withdrawals').insert({ telegram_id, amount: Math.round(Number(amount) * 100) / 100, method: String(method).toLowerCase(), account, status: 'pending', admin_note: feeNote }).select().single();
+  const nameNote = account_name ? ('Withdrawal name: ' + String(account_name).slice(0, 80)) : null;
+  const ins = await supabase.from('withdrawals').insert({ telegram_id, amount: Math.round(Number(amount) * 100) / 100, method: String(method).toLowerCase(), account, status: 'pending', admin_note: [nameNote, feeNote].filter(Boolean).join(' · ') || null }).select().single();
   if (ins.error) return res.status(500).json({ ok: false, error: ins.error.message });
   const newBalance = Math.round((Number(user.balance) - Number(amount)) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', telegram_id);
@@ -894,13 +897,20 @@ app.get('/leaderboard', async (req, res) => {
 });
 
 // ---- 7. Gigapub OfferWall reward (idempotent per rewardId, capped) ----
-// POST { telegram_id, reward_id, amount, initData } -> { credited, balance }
+// POST { telegram_id, reward_id, amount, hash, description, initData }
+//   -> { credited, amount, balance } | { duplicate:true } | { error }
 // Revenue is per COMPLETED action, not per view. The amount comes from the
-// OfferWall SDK rewardClaim event; it is capped at offerwall_max_reward so
-// a misconfigured wall can never pay out more than the admin allowed.
-// NOTE: Gigapub hash verification needs the OfferWall secret from
-// partner.giga.pub — wire it here before trusting large amounts blindly.
-// Until then the cap + idempotency + initData gate are the protections.
+// OfferWall SDK rewardClaim event (docs.giga.pub/integration-offerwall-
+// guide.html). User credit = amount x offerwall_user_share_percent%
+// (default 40, admin-editable), capped at offerwall_max_reward (default
+// ৳5). GUARD: crediting stays OFF until the admin confirms in Settings
+// what unit Gigapub reports `amount` in (offerwall_unit_verified) —
+// crediting an unverified unit could pay 100x too much or too little.
+// While the guard is on, nothing is inserted, so the claim stays pending
+// in Gigapub and is recovered via sdk.pending() after verification.
+// NOTE: server-side hash validation (advanced mode) needs the OfferWall
+// secretKey from partner.giga.pub — wire it here if that mode is enabled
+// on the project. Until then: initData gate + idempotency + share + cap.
 app.post('/offerwall-reward', async (req, res) => {
   const { telegram_id, reward_id, amount } = req.body || {};
   if (!telegram_id || !reward_id) return res.status(400).json({ credited: false, error: 'telegram_id and reward_id required' });
@@ -908,23 +918,127 @@ app.post('/offerwall-reward', async (req, res) => {
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
   if (!settings.offerwall_enabled) return res.status(400).json({ credited: false, error: 'offerwall disabled' });
+  if (!settings.offerwall_unit_verified) {
+    return res.status(403).json({ credited: false, error: 'offerwall_unit_not_verified' });
+  }
+  const raw = Number(amount);
+  if (!isFinite(raw) || raw <= 0) return res.status(400).json({ credited: false, error: 'invalid amount' });
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  const existing = await supabase.from('offerwall_rewards').select('id').eq('reward_id', reward_id).single();
-  if (existing.data) return res.json({ credited: false, duplicate: true });
+  const existing = await supabase.from('offerwall_rewards').select('id, status').eq('reward_id', reward_id).single();
+  if (existing.data) {
+    // Already recorded: credited/rejected = duplicate (client confirms to
+    // Gigapub); still pending admin approval = tell the client to wait.
+    if (existing.data.status === 'pending') return res.json({ credited: false, pending: true, duplicate: true });
+    return res.json({ credited: false, duplicate: true });
+  }
+  const share = Math.min(100, Math.max(0, Number(settings.offerwall_user_share_percent != null ? settings.offerwall_user_share_percent : 40)));
   const cap = Number(settings.offerwall_max_reward || 5);
-  const credit = Math.max(0, Math.min(Number(amount) || 0, cap));
+  const credit = Math.min(cap, Math.round(raw * share) / 100);
   if (credit <= 0) return res.status(400).json({ credited: false, error: 'invalid amount' });
-  const ins = await supabase.from('offerwall_rewards').insert({ telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' });
+  // Manual approval (admin OfferWall section): record as pending, credit
+  // only when the admin approves. Rows are never deleted.
+  const manual = settings.offerwall_manual_approval !== false;
+  const rowStatus = manual ? 'pending' : 'credited';
+  const description = String((req.body || {}).description || '').slice(0, 200) || null;
+  let ins = await supabase.from('offerwall_rewards').insert({
+    telegram_id, reward_id, amount: credit, raw_amount: raw,
+    user_share_percent: share, provider: 'gigapub', status: rowStatus, description
+  });
+  if (ins.error && /column|schema cache/i.test(ins.error.message || '')) {
+    // migration_offerwall.sql not run yet — old columns only.
+    ins = await supabase.from('offerwall_rewards').insert({ telegram_id, reward_id, amount: credit, provider: 'gigapub', status: rowStatus });
+  }
   if (ins.error) {
     if (isUniqueViolation(ins.error)) return res.json({ credited: false, duplicate: true });
     return res.status(500).json({ credited: false, error: ins.error.message });
   }
+  if (manual) return res.json({ credited: false, pending: true, amount: credit });
   const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+  // Append-only ledger row (admin History reads offerwall_rewards itself,
+  // so this is the audit trail, not a second display entry).
+  await supabase.from('transactions').insert({
+    telegram_id, kind: 'offerwall', amount: credit,
+    label: 'OfferWall task', status: 'credited'
+  });
   return res.json({ credited: true, amount: credit, balance: newBalance });
+});
+
+
+// ---- Admin OfferWall approvals (manual approval section) ----
+// GET /admin/offerwall -> conversions + stats. Approve credits the user
+// balance exactly once (status guard pending->credited); reject only
+// marks the row. Rows are never deleted (data-protection rule).
+app.get('/admin/offerwall', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
+  let q = await supabase.from('offerwall_rewards')
+    .select('id, telegram_id, reward_id, amount, raw_amount, user_share_percent, provider, status, description, created_at')
+    .order('created_at', { ascending: false }).limit(limit);
+  if (q.error && /column|schema cache/i.test(q.error.message || '')) {
+    q = await supabase.from('offerwall_rewards')
+      .select('id, telegram_id, reward_id, amount, provider, status, created_at')
+      .order('created_at', { ascending: false }).limit(limit);
+  }
+  if (q.error) return res.status(500).json({ error: q.error.message });
+  const rows = q.data || [];
+  const ids = [...new Set(rows.map(r => r.telegram_id))];
+  const usersById = {};
+  if (ids.length) {
+    const uq = await supabase.from('users').select('telegram_id, name, username, country').in('telegram_id', ids);
+    (uq.data || []).forEach(u => { usersById[u.telegram_id] = u; });
+  }
+  const conversions = rows.map(r => Object.assign({}, r, {
+    name: (usersById[r.telegram_id] || {}).name || 'User',
+    username: (usersById[r.telegram_id] || {}).username || '',
+    country: (usersById[r.telegram_id] || {}).country || ''
+  }));
+  const stats = {
+    total_revenue: Math.round(rows.reduce((a, r) => a + Number(r.raw_amount || 0), 0) * 100) / 100,
+    user_rewards: Math.round(rows.filter(r => r.status === 'credited').reduce((a, r) => a + Number(r.amount || 0), 0) * 100) / 100,
+    pending_count: rows.filter(r => r.status === 'pending').length,
+    approved_count: rows.filter(r => r.status === 'credited').length,
+    rejected_count: rows.filter(r => r.status === 'rejected').length
+  };
+  return res.json({ conversions, stats });
+});
+app.post('/admin/offerwall/:id/approve', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const id = Number(req.params.id);
+  const rowQ = await supabase.from('offerwall_rewards').select('*').eq('id', id).single();
+  if (!rowQ.data) return res.status(404).json({ error: 'conversion not found' });
+  const row = rowQ.data;
+  if (row.status === 'credited') return res.json({ ok: true, duplicate: true });
+  if (row.status !== 'pending') return res.status(400).json({ error: 'already ' + row.status });
+  // Status guard: only the first approve wins, credit happens once.
+  const upd = await supabase.from('offerwall_rewards')
+    .update({ status: 'credited' }).eq('id', id).eq('status', 'pending').select('id');
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  if (!upd.data || !upd.data.length) return res.json({ ok: true, duplicate: true });
+  const credit = Number(row.amount || 0);
+  const uq = await supabase.from('users').select('balance').eq('telegram_id', row.telegram_id).single();
+  const newBalance = Math.round((Number((uq.data || {}).balance || 0) + credit) * 100) / 100;
+  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', row.telegram_id);
+  await supabase.from('transactions').insert({
+    telegram_id: row.telegram_id, kind: 'offerwall', amount: credit,
+    label: 'OfferWall task', status: 'credited'
+  });
+  return res.json({ ok: true, credited: credit, balance: newBalance });
+});
+app.post('/admin/offerwall/:id/reject', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const id = Number(req.params.id);
+  const upd = await supabase.from('offerwall_rewards')
+    .update({ status: 'rejected' }).eq('id', id).eq('status', 'pending').select('id');
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  if (!upd.data || !upd.data.length) return res.status(400).json({ error: 'not pending' });
+  return res.json({ ok: true });
 });
 
 // ---- 8. Admin (initData-verified, ADMIN_TELEGRAM_ID only — see adminAuth) ----
@@ -1020,13 +1134,14 @@ app.post('/history', async (req, res) => {
   const rows = [];
   async function pull(table, map) {
     const { data } = await supabase.from(table).select('*').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(50);
-    for (const r of data || []) rows.push(map(r));
+    for (const r of data || []) { const m = map(r); if (m) rows.push(m); }
   }
   await pull('ad_events', r => ({ type: 'Ad reward', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }));
   await pull('checkins', r => ({ type: 'Check-in', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('mission_claims', r => ({ type: 'Mission bonus', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('withdrawals', r => ({ type: 'Withdraw ' + (r.method || ''), amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at }));
-  await pull('transactions', r => ({ type: r.label || 'Transaction', amount: Number(r.amount || 0), status: r.status || '', date: r.created_at }));
+  await pull('offerwall_rewards', r => ({ type: 'OfferWall task', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }));
+  await pull('transactions', r => r.kind === 'offerwall' ? null : ({ type: r.label || 'Transaction', amount: Number(r.amount || 0), status: r.status || '', date: r.created_at }));
   rows.sort((a, b) => new Date(b.date) - new Date(a.date));
   return res.json({ history: rows.slice(0, 50) });
 });
@@ -1255,14 +1370,14 @@ app.get('/admin/settings', async (req, res) => {
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds'];
+  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
   patch.updated_at = new Date().toISOString();
   let upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
   if (upd.error && /column|schema cache/i.test(upd.error.message || '')) {
     // New amount columns not migrated yet — save the rest, report the gap.
-    const newFields = ['web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds'];
+    const newFields = ['web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval'];
     const skipped = newFields.filter(k => patch[k] !== undefined);
     for (const k of newFields) delete patch[k];
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();

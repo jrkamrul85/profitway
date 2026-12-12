@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=34">
+    <link rel="stylesheet" href="styles.css?v=35">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=34"></script>
+    <script src="config.js?v=35"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -78,7 +78,6 @@
                 <div class="sub" id="withdrawHint">৳0.00 / ৳100 to withdraw</div>
                 <div class="balance-actions">
                     <button type="button" class="btn-white" onclick="showScreen('withdraw')">উইথড্র করুন</button>
-                    <button type="button" class="btn-outline-white" onclick="showScreen('history')">হিস্টোরি</button>
                 </div>
             </div>
 
@@ -114,9 +113,9 @@
                     <span class="menu-icon">💸</span>
                     <span>উইথড্র</span><small class="menu-sub">মিনিমাম ৳100</small>
                 </button>
-                <button type="button" class="menu-item" onclick="showScreen('history')">
-                    <span class="menu-icon">🧾</span>
-                    <span>হিস্টোরি</span><small class="menu-sub">সব লেনদেন</small>
+                <button type="button" class="menu-item" onclick="showScreen('offerwall')">
+                    <span class="menu-icon">🎁</span>
+                    <span>OfferWall</span><small class="menu-sub">কাজ শেষে বড় রিওয়ার্ড</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('settings')">
                     <span class="menu-icon">💬</span>
@@ -125,11 +124,6 @@
             </div>
 
             <div class="ad-slot">Banner Ad · Gigapub / Monetag</div>
-
-            <div class="sec-label">সাম্প্রতিক কার্যকলাপ <button type="button" onclick="showScreen('history')">সব দেখুন</button></div>
-            <div id="recentActivity">
-                <p class="muted">No activity yet.</p>
-            </div>
         </section>
 
         <section class="screen" id="screen-earn">
@@ -282,16 +276,36 @@
             <div id="dynamicTasks"></div>
             <div id="tasksEmpty"></div>
 
-            <div class="task-card" id="offerwallCard" style="display:none">
-                <div class="th">
-                    <div class="ti">🎁</div>
-                    <div><b>OfferWall — Extra Tasks</b><small>অ্যাডভার্টাইজারের টাস্ক শেষ করে আয় করুন</small></div>
-                    <div class="reward"><b>৳5.00</b><small>সর্বোচ্চ / টাস্ক</small></div>
+        </section>
+
+
+        <section class="screen" id="screen-offerwall">
+            <div class="page-head">
+                <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
+                <div><div class="page-title">🎁 OfferWall</div><small class="page-sub">কাজ শেষ করুন, বড় রিওয়ার্ড পান</small></div>
+            </div>
+
+            <div class="ow-hero">
+                <div class="ow-hero-ic">🎁</div>
+                <b>অ্যাড দেখার বাইরে বাড়তি আয়</b>
+                <small>অ্যাপ ইনস্টল, গেমের লেভেল, সাইন-আপ বা সার্ভে — পছন্দের কাজ বেছে শেষ করলেই রিওয়ার্ড। প্রতি কাজে সর্বোচ্চ <span id="owMaxLabel">৳5.00</span> পর্যন্ত।</small>
+            </div>
+
+            <div class="sec-label">কীভাবে কাজ করে</div>
+            <div class="ow-steps">
+                <div class="ow-step"><span class="ow-step-n">১</span><div><b>কাজ বেছে নিন</b><small>তালিকা থেকে পছন্দের অফার খুলুন — প্রতিটার পাশে রিওয়ার্ড লেখা থাকবে।</small></div></div>
+                <div class="ow-step"><span class="ow-step-n">২</span><div><b>কাজটা শেষ করুন</b><small>যা বলা আছে ঠিক সেটাই করুন — শুধু ক্লিক করলে রিওয়ার্ড নেই।</small></div></div>
+                <div class="ow-step"><span class="ow-step-n">৩</span><div><b>যাচাই হলেই টাকা</b><small>বিজ্ঞাপনদাতা যাচাই করলে রিওয়ার্ড সরাসরি আপনার ব্যালেন্সে যোগ হবে।</small></div></div>
+            </div>
+
+            <div class="task-card" id="offerwallCard">
+                <div id="owState">
+                    <div class="empty-state"><div style="font-size:34px;">⏳</div><b>অফার খোঁজা হচ্ছে…</b><small>এক মুহূর্ত অপেক্ষা করুন।</small></div>
                 </div>
-                <p class="note" style="font-size:12.5px;">অ্যাডভার্টাইজারের টাস্ক (সাবস্ক্রাইব, সাইন আপ, অ্যাপ খোলা) শেষ করে প্রতি টাস্কে আয় করুন — অ্যাড দেখার থেকে আলাদা।</p>
-                <button type="button" class="go-btn" id="offerwallBtn">🎁 Open OfferWall</button>
+                <button type="button" class="go-btn" id="offerwallBtn" style="display:none">🎁 অফারের তালিকা খুলুন</button>
                 <div class="msg" id="offerwallMsg"></div>
             </div>
+            <p class="note" style="font-size:12.5px;margin-top:10px;">অফার দেশ অনুযায়ী বদলায় — আপনার দেশে অফার না থাকলে তালিকা খালি দেখাবে। রিওয়ার্ড শুধু যাচাই হওয়া সম্পূর্ণ কাজের জন্যই দেওয়া হয়।</p>
         </section>
 
         <section class="screen" id="screen-refer">
@@ -318,6 +332,15 @@
             </div>
             <div class="progress"><i id="refProgress" style="width:0%"></i></div>
             <p class="note" style="font-size:12.5px;" id="refHint"></p>
+
+            <div class="sec-label">রেফারে কত আয় হতে পারে? 💸</div>
+            <div class="card" style="padding:14px;">
+                <p class="muted" style="font-size:12.5px;margin:0 0 10px;">আপনার বন্ধু যত আয় করবে, তার <b>৫% কমিশন</b> আপনি পাবেন — প্রতিদিন, আজীবন! আনুমানিক উদাহরণ:</p>
+                <div class="row-item"><div class="ri">👥</div><div class="rt"><b>১০ জন সক্রিয় রেফার</b><small>প্রতিদিন আনুমানিক ৳৮ · মাসে প্রায় ৳২৪০ বাড়তি আয়</small></div></div>
+                <div class="row-item"><div class="ri">🚀</div><div class="rt"><b>৫০ জন সক্রিয় রেফার</b><small>প্রতিদিন আনুমানিক ৳৪০ · মাসে প্রায় ৳১,২০০ বাড়তি আয়</small></div></div>
+                <div class="row-item"><div class="ri">👑</div><div class="rt"><b>১০০ জন সক্রিয় রেফার</b><small>প্রতিদিন আনুমানিক ৳৮০ · মাসে প্রায় ৳২,৪০০ বাড়তি আয়</small></div></div>
+                <p class="muted" style="font-size:11.5px;margin:8px 0 0;">* আনুমানিক হিসাব — বন্ধুদের সক্রিয়তার উপর নির্ভর করে কম-বেশি হতে পারে। যত বেশি রেফার, তত বেশি আয়!</p>
+            </div>
 
             <div class="sec-label">আপনার টিম</div>
             <div class="row-item"><div class="ri">👥</div><div class="rt"><b>এখনো কোনো রেফার নেই</b><small>রেফার লিংক শেয়ার করলেই আপনার টিম এখানে দেখা যাবে।</small></div></div>
@@ -379,8 +402,12 @@
             </select>
 
             <div class="field">
-                <label>অ্যাকাউন্ট / নম্বর / Binance ID</label>
-                <input id="wdAccount" inputmode="tel" placeholder="e.g. 01XXXXXXXXX">
+                <label>উইথড্রল নাম</label>
+                <input id="wdName" placeholder="যে নামে টাকা নেবেন">
+            </div>
+            <div class="field">
+                <label>পেমেন্ট মেথডের অ্যাড্রেস / নম্বর</label>
+                <input id="wdAccount" placeholder="e.g. 01XXXXXXXXX / Binance ID">
             </div>
 
             <div class="sec-label">পরিমাণ বেছে নিন</div>
@@ -459,8 +486,8 @@
 
             <div class="card" style="margin-top:12px;">
                 <h3>✏️ প্রোফাইল এডিট</h3>
-                <div class="field"><label>এলাকা / দেশ</label><input id="editArea" placeholder="যেমন: Dhaka / US"></div>
-                <div class="field"><label>পেমেন্ট নম্বর (সেভ রাখুন)</label><input id="editPayNumber" inputmode="tel" placeholder="01XXXXXXXXX"></div>
+                <div class="field"><label>উইথড্রল নাম</label><input id="editWdName" placeholder="যে নামে টাকা নেবেন"></div>
+                <div class="field"><label>পেমেন্ট মেথডের অ্যাড্রেস / নম্বর</label><input id="editPayNumber" placeholder="01XXXXXXXXX / Binance ID / অ্যাড্রেস"></div>
                 <button type="button" class="claim-btn" style="width:100%;" id="profileSaveBtn">সেভ করুন</button>
                 <div class="msg" id="profileSaveMsg"></div>
             </div>
@@ -492,20 +519,56 @@
                 <div><div class="page-title">সেটিংস</div><small class="page-sub">ভাষা, অ্যাকাউন্ট ও আইনি তথ্য</small></div>
             </div>
 
-            <div class="menu-list">
-                <button type="button" class="ml"><span class="mi2">🌐</span>ভাষা · বাংলা<span class="chev">›</span></button>
-                <button type="button" class="ml"><span class="mi2">🔔</span>নোটিফিকেশন · চালু<span class="chev">›</span></button>
-                <button type="button" class="ml" onclick="showScreen('profile')"><span class="mi2">🔗</span>লিংক করা অ্যাকাউন্ট · Telegram + ফোন<span class="chev">›</span></button>
-                <button type="button" class="ml" onclick="showScreen('profile')"><span class="mi2">🎨</span>অ্যাপ থিম · <span id="settingsThemeName">লাল</span><span class="chev">›</span></button>
+            <div class="settings-profile" onclick="showScreen('profile')">
+                <div class="avatar settings-avatar" id="settingsAvatar">P</div>
+                <div class="settings-profile-txt">
+                    <b id="settingsName">Guest</b>
+                    <small>ব্যালেন্স ৳<span id="settingsBalance">0.00</span> · প্রোফাইল দেখুন</small>
+                </div>
+                <span class="chev">›</span>
             </div>
 
-            <div class="mini-label">সাপোর্ট ও FAQ</div>
-            <div class="task-card"><b>৳100 তুলতে কতদিন লাগবে?</b><small>দিনে ২০০ অ্যাড দেখলে প্রতি অ্যাড ৳0.05–৳0.08 হিসেবে প্রায় ৭–১০ দিনে ৳100 হয়ে যায়। রিকোয়েস্টের পর অনুমোদন হলেই পেমেন্ট যায়।</small></div>
-            <div class="task-card"><b>রেফার কমিশন কখন শুরু হয়?</b><small>রেফার করা বন্ধু ১০০টা অ্যাড দেখলে ভেরিফায়েড হয় — তারপর থেকে তার আয়ের ৫% তুমি পাবে।</small></div>
-            <div class="task-card"><b>অ্যাড দেখলেও রিওয়ার্ড আসেনি কেন?</b><small>অ্যাড পুরো শেষ না হলে, মাঝপথে বের হলে বা অ্যাড ফেইল হলে রিওয়ার্ড যোগ হয় না — সফলভাবে শেষ হলেই সার্ভার থেকে রিওয়ার্ড আসে।</small></div>
-            <div class="task-card"><b>চ্যানেল টাস্কে Verify ফেইল হচ্ছে কেন?</b><small>সার্ভার চেক করে আপনি সত্যিই চ্যানেলের মেম্বার কিনা। জয়েন না করে থাকলে বা চ্যানেল ছেড়ে গেলে Verify ফেইল হবে — আগে জয়েন করুন, তারপর আবার Verify চাপুন।</small></div>
-            <div class="task-card"><b>VPN ব্যবহার করা যাবে?</b><small>হ্যাঁ — VPN ব্যবহার করা যায়।</small></div>
-            <button type="button" class="claim-btn" style="width:100%;" onclick="if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openTelegramLink){Telegram.WebApp.openTelegramLink('https://t.me/ProfitWayBD_Bot')}else{window.open('https://t.me/ProfitWayBD_Bot','_blank')}">Telegram-এ ProfitWay সাপোর্টে মেসেজ করুন</button>
+            <div class="mini-label">👤 অ্যাকাউন্ট</div>
+            <div class="menu-list">
+                <button type="button" class="ml" onclick="showScreen('profile')"><span class="mi2">👤</span>আমার প্রোফাইল<span class="chev">›</span></button>
+                <button type="button" class="ml" onclick="showScreen('profile')"><span class="mi2">🔗</span>লিংক করা অ্যাকাউন্ট · Telegram + ফোন<span class="chev">›</span></button>
+                <button type="button" class="ml"><span class="mi2">🌐</span>ভাষা · বাংলা<span class="chev">›</span></button>
+                <button type="button" class="ml" onclick="showScreen('notif')"><span class="mi2">🔔</span>নোটিফিকেশন · চালু<span class="chev">›</span></button>
+            </div>
+
+            <div class="mini-label">🎨 অ্যাপ থিম · <span id="settingsThemeName">লাল</span></div>
+            <div class="theme-grid">
+                <button type="button" class="theme-opt" data-theme-pick="red"><span class="dot" style="background:#dc2626"></span>Red</button>
+                <button type="button" class="theme-opt" data-theme-pick="green"><span class="dot" style="background:#16a34a"></span>Green</button>
+                <button type="button" class="theme-opt" data-theme-pick="blue"><span class="dot" style="background:#2563eb"></span>Blue</button>
+                <button type="button" class="theme-opt" data-theme-pick="pink"><span class="dot" style="background:#db2777"></span>Pink</button>
+            </div>
+
+            <div class="mini-label">সাপোর্ট</div>
+            <div class="support-card">
+                <div class="support-head">
+                    <span class="support-ic">💬</span>
+                    <div><b>ProfitWay সাপোর্ট</b><small>প্রশ্ন বা সমস্যা হলে আমরা আছি — চ্যানেলে আপডেট, বটে সরাসরি মেসেজ।</small></div>
+                </div>
+                <button type="button" class="support-btn channel" onclick="openProfitWayChannel()">
+                    <span class="support-btn-ic">📣</span>
+                    <span class="support-btn-txt"><b>টেলিগ্রাম চ্যানেলে জয়েন করুন</b><small id="supportChannelName">@ProfitWayBDBot · আপডেট ও ঘোষণা</small></span>
+                    <span class="chev">›</span>
+                </button>
+                <button type="button" class="support-btn" onclick="if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openTelegramLink){Telegram.WebApp.openTelegramLink('https://t.me/ProfitWayBD_Bot')}else{window.open('https://t.me/ProfitWayBD_Bot','_blank')}">
+                    <span class="support-btn-ic">✉️</span>
+                    <span class="support-btn-txt"><b>সাপোর্টে মেসেজ করুন</b><small>@ProfitWayBD_Bot · সরাসরি কথা বলুন</small></span>
+                    <span class="chev">›</span>
+                </button>
+                <div class="support-faq">
+                    <details><summary>💸 উইথড্র কিভাবে পাবো?</summary><p>ব্যালেন্স ৳100 হলেই বিকাশ/নগদ/রকেট/Binance-এ রিকোয়েস্ট পাঠাতে পারবেন। অনুমোদনের পর সরাসরি পেমেন্ট যায়। অ্যাড, টাস্ক, চেক-ইন আর রেফার কমিশন — সব মিলিয়ে ব্যালেন্স দ্রুত বাড়ে! 🚀</p></details>
+                    <details><summary>👥 রেফারে কত আয় করা যায়?</summary><p>বন্ধু ১০০টা অ্যাড দেখলেই ভেরিফায়েড — তারপর থেকে তার প্রতিদিনের আয়ের <b>৫% কমিশন</b> আপনার! ১০ জন সক্রিয় বন্ধু থাকলে মাসে আনুমানিক ৳২৪০, ১০০ জন থাকলে প্রায় ৳২,৪০০ পর্যন্ত বাড়তি আয় হতে পারে। যত বেশি রেফার, তত বেশি আয়! 👑</p></details>
+                    <details><summary>🎁 রিওয়ার্ড আসেনি কেন?</summary><p>চিন্তা নেই, আগে এই তিনটা দেখুন: ১) <b>VPN চালু আছে তো?</b> বন্ধ থাকলে চালু করে আবার চেষ্টা করুন। ২) অ্যাড পুরোটা শেষ করেছেন তো? মাঝপথে বের হলে রিওয়ার্ড আসে না। ৩) অ্যাকাউন্টে কোনো সমস্যা থাকতে পারে। সব ঠিক থাকার পরও না এলে সাপোর্টে মেসেজ করুন — আমরা আছি পাশে! 💬</p></details>
+                    <details><summary>📣 চ্যানেল টাস্কে Verify ফেইল হচ্ছে কেন?</summary><p>সহজ নিয়ম: প্রথমে চ্যানেলে <b>Join</b> করুন, জয়েন সম্পূর্ণ হলে অ্যাপে ফিরে <b>Verify</b> চাপুন — রিওয়ার্ড সাথে সাথে! জয়েন না করে Verify চাপলে বা চ্যানেল ছেড়ে গেলে ফেইল হবে।</p></details>
+                    <details><summary>🛡️ VPN ব্যবহার করা যাবে?</summary><p>অবশ্যই! VPN ব্যবহার সম্পূর্ণ অনুমোদিত। বাংলাদেশ থেকে ব্যবহার করলে VPN চালু করে বিদেশি সার্ভার সিলেক্ট করুন। নির্দিষ্ট দেশের সার্ভার ব্যবহারের নির্দেশনা থাকলে সেটাই অনুসরণ করুন — তাহলেই সব টাস্ক ও রিওয়ার্ড ঠিকমতো কাজ করবে। ✅</p></details>
+                    <details><summary>⚡ আয় বাড়ানোর সেরা উপায় কী?</summary><p>প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন, মিশন বোনাস নিন, আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈</p></details>
+                </div>
+            </div>
             <button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" onclick="showScreen('home')">হোমে ফিরুন</button>
 
             <div class="mini-label">আইনি</div>
@@ -542,6 +605,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=34"></script>
+    <script src="app.js?v=35"></script>
 </body>
 </html>
