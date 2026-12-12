@@ -1146,3 +1146,7 @@ nav.bottom { padding: 8px 6px 12px; }
 /* ---- withdraw methods: keep branded cards, approved spacing ---- */
 .method-grid { gap: 8px; }
 .method { border-radius: 13px; min-height: 52px; }
+
+/* ---- web visit countdown pill (small popup inside app) ---- */
+.web-timer-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: 86px; z-index: 999; background: rgba(13,27,42,.92); color: #fff; font-size: 13.5px; font-weight: 700; padding: 9px 18px; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.28); white-space: nowrap; pointer-events: none; }
+.web-timer-pill.done { background: #16a34a; }

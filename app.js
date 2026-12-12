@@ -824,6 +824,46 @@
       }
     }).catch(function () { showMsg(msgId, '❌ Verification failed (server unreachable). No reward given.', false); });
   }
+  // Small floating countdown pill inside the app (user 2026-12-12):
+  // Visit opens the task link DIRECTLY (ad impression must count there,
+  // no intermediate page); the timer just counts here in the background.
+  var webTimer = { endAt: 0, interval: null, task: null, msgId: null };
+  function webTimerPill() {
+    var el = document.getElementById('webTimerPill');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'webTimerPill';
+      el.className = 'web-timer-pill';
+      el.style.display = 'none';
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  function stopWebTimer(hide) {
+    if (webTimer.interval) { clearInterval(webTimer.interval); webTimer.interval = null; }
+    if (hide) webTimerPill().style.display = 'none';
+  }
+  function tickWebTimer() {
+    var left = Math.ceil((webTimer.endAt - Date.now()) / 1000);
+    var el = webTimerPill();
+    el.style.display = 'block';
+    if (left > 0) {
+      el.textContent = '⏳ ' + left + 's বাকি — সাইটে থাকুন';
+      el.classList.remove('done');
+    } else {
+      el.textContent = '✅ সময় শেষ — Verify করুন';
+      el.classList.add('done');
+      stopWebTimer(false);
+      if (webTimer.msgId) showMsg(webTimer.msgId, '✅ সময় শেষ — এখন Verify চাপুন।', true);
+    }
+  }
+  function startWebCountdown(waitSeconds, task, msgId) {
+    webTimer.endAt = Date.now() + waitSeconds * 1000;
+    webTimer.task = task; webTimer.msgId = msgId;
+    stopWebTimer(false);
+    tickWebTimer();
+    webTimer.interval = setInterval(tickWebTimer, 500);
+  }
   function startWebTask(task, msgId) {
     if (!CFG.apiBase) { showMsg(msgId, '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
     showMsg(msgId, '⏱ শুরু হচ্ছে…', true);
@@ -835,8 +875,9 @@
       var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
       var wait = Number(j.wait_seconds) || CFG.webVisitSeconds || 60;
-      showMsg(msgId, '⏱ টাইমার পেজে ' + wait + ' সেকেন্ড অপেক্ষা করুন, তারপর সাইটে যান। শেষে ফিরে এসে Verify চাপুন।', true);
-      url = 'https://jrkamrul85.github.io/profitway/visit.html?to=' + encodeURIComponent(url) + '&s=' + wait;
+      showMsg(msgId, '⏱ সাইটে ' + wait + ' সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
+      startWebCountdown(wait, task, msgId);
+      // Open the task link directly — nothing in between.
       if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
       window.open(url, '_blank');
     }).catch(function () { showMsg(msgId, '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
@@ -847,16 +888,19 @@
     apiPost('/web-visit/verify', task ? { task_id: task.id } : {}).then(function (res) {
       var j = res.body || {};
       if (j.credited) {
+        stopWebTimer(true);
         if (typeof j.balance === 'number') state.balance = j.balance;
         addTodayEarned(j.reward || 0.3);
         pushHistory('Web visit task', j.reward || 0.3, 'Credited');
         save(); render();
         markTaskCompleted(j.task_id || (task && task.id), 'web_visit');
       } else if (j.duplicate) {
+        stopWebTimer(true);
         if (typeof j.balance === 'number') state.balance = j.balance;
         save(); render();
         markTaskCompleted(j.task_id || (task && task.id), 'web_visit');
       } else if (j.error === 'too_early') {
+        if (j.remaining_seconds) startWebCountdown(Number(j.remaining_seconds), task, msgId);
         showMsg(msgId, '⏱ আরও ' + (j.remaining_seconds || 0) + ' সেকেন্ড সাইটে থাকুন, তারপর Verify চাপুন।', false);
       } else if (j.error === 'not_started') {
         showMsg(msgId, 'আগে "ভিজিট করুন" চাপুন।', false);
