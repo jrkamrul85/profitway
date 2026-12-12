@@ -874,7 +874,7 @@
       if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
       var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-      var wait = Number(j.wait_seconds) || CFG.webVisitSeconds || 60;
+      var wait = Number(j.wait_seconds) || Number(task && task.visit_seconds) || CFG.webVisitSeconds || 60;
       showMsg(msgId, '⏱ সাইটে ' + wait + ' সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
       startWebCountdown(wait, task, msgId);
       // Open the task link directly — nothing in between.

@@ -499,14 +499,15 @@ app.post('/tasks/status', async (req, res) => {
 // Public task list (no auth) — admin-added tasks sync to the user app.
 app.get('/tasks', async (req, res) => {
   const { data, error } = await supabase.from('tasks')
-    .select('id, kind, title, channel_username, url, reward')
+    .select('*')
     .eq('active', true).order('id', { ascending: true }).limit(100);
   if (error) return res.status(500).json({ error: error.message });
   return res.json({ tasks: (data || []).map(t => ({
     id: t.id, kind: t.kind, title: t.title,
     channel_username: t.channel_username ? '@' + String(t.channel_username).replace(/^https?:\/\/t\.me\//, '').replace(/^@/, '') : null,
     url: t.url ? (/^https?:\/\//.test(t.url) ? t.url : 'https://' + t.url) : null,
-    reward: Number(t.reward || 0)
+    reward: Number(t.reward || 0),
+    visit_seconds: Number(t.visit_seconds) || null
   })) });
 });
 
@@ -514,7 +515,10 @@ app.get('/tasks', async (req, res) => {
 // Start records a task_completions row status='started' (created_at = start
 // time, unique per user+task). Verify credits only if >=30s elapsed since
 // that server timestamp, then flips the row to 'credited' — once, forever.
-const WEB_VISIT_SECONDS = 60; // default; admin setting web_visit_seconds overrides
+const WEB_VISIT_SECONDS = 60; // default; per-task visit_seconds wins, then settings fallback
+function taskWaitSeconds(task, settings) {
+  return Number(task && task.visit_seconds) || Number(settings && settings.web_visit_seconds) || WEB_VISIT_SECONDS;
+}
 const WEB_VISIT_REWARD = 0.30; // default only; per-task reward (admin) wins
 const WEB_VISIT_DEFAULT_URL = 'https://jrkamrul85.github.io/profitway/';
 async function getOrProvisionWebTask(taskId) {
@@ -551,13 +555,13 @@ app.post('/web-visit/start', async (req, res) => {
     // Restart the backend timer on each fresh visit tap.
     await supabase.from('task_completions')
       .update({ created_at: new Date().toISOString() }).eq('id', existing.data.id);
-    return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: Number(settings.web_visit_seconds) || WEB_VISIT_SECONDS });
+    return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: taskWaitSeconds(task, settings) });
   }
   const ins = await supabase.from('task_completions').insert({
     telegram_id, task_id: task.id, reward: Number(task.reward || WEB_VISIT_REWARD), status: 'started'
   });
   if (ins.error && !isUniqueViolation(ins.error)) return res.status(500).json({ ok: false, error: ins.error.message });
-  return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: Number(settings.web_visit_seconds) || WEB_VISIT_SECONDS });
+  return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: taskWaitSeconds(task, settings) });
 });
 app.post('/web-visit/verify', async (req, res) => {
   const { telegram_id, task_id } = req.body || {};
@@ -575,7 +579,7 @@ app.post('/web-visit/verify', async (req, res) => {
     .eq('telegram_id', telegram_id).eq('task_id', task.id).single();
   if (!comp) return res.json({ ok: false, error: 'not_started' });
   if (comp.status === 'credited') return res.json({ ok: true, credited: false, duplicate: true, balance: Number(user.balance || 0) });
-  const waitSeconds = Number(settings.web_visit_seconds) || WEB_VISIT_SECONDS;
+  const waitSeconds = taskWaitSeconds(task, settings);
   const elapsed = Math.floor((Date.now() - new Date(comp.created_at).getTime()) / 1000);
   if (elapsed < waitSeconds) {
     return res.json({ ok: false, error: 'too_early', remaining_seconds: waitSeconds - elapsed });
@@ -1050,13 +1054,21 @@ app.get('/admin/tasks', async (req, res) => {
 app.post('/admin/tasks', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const { kind, title, channel_username, channel_id, url, reward } = req.body || {};
+  const { kind, title, channel_username, channel_id, url, reward, visit_seconds } = req.body || {};
   if (!kind || !title) return res.status(400).json({ error: 'kind and title required' });
-  const ins = await supabase.from('tasks').insert({
+  const row = {
     kind, title, channel_username: channel_username || null,
     channel_id: channel_id || null, url: url || null,
-    reward: Number(reward) || 0, active: true
-  }).select().single();
+    reward: Number(reward) || 0, active: true,
+    visit_seconds: parseInt(visit_seconds, 10) || 60
+  };
+  let ins = await supabase.from('tasks').insert(row).select().single();
+  if (ins.error && /visit_seconds/.test(ins.error.message || '')) {
+    // Pre-migration fallback: save without the new column.
+    delete row.visit_seconds;
+    ins = await supabase.from('tasks').insert(row).select().single();
+    if (!ins.error) return res.json({ ok: true, task: ins.data, _migration_needed: ['migration_task_seconds.sql'] });
+  }
   if (ins.error) return res.status(500).json({ error: ins.error.message });
   return res.json({ ok: true, task: ins.data });
 });
@@ -1074,7 +1086,7 @@ app.post('/admin/tasks/:id/delete', async (req, res) => {
 app.post('/admin/tasks/:id/update', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const { kind, title, channel_username, url, reward, active } = req.body || {};
+  const { kind, title, channel_username, url, reward, active, visit_seconds } = req.body || {};
   const patch = {};
   if (kind) patch.kind = kind;
   if (title) patch.title = title;
@@ -1082,7 +1094,13 @@ app.post('/admin/tasks/:id/update', async (req, res) => {
   if (url !== undefined) patch.url = url || null;
   if (reward !== undefined) patch.reward = Number(reward) || 0;
   if (active !== undefined) patch.active = !!active;
-  const upd = await supabase.from('tasks').update(patch).eq('id', Number(req.params.id)).select().single();
+  if (visit_seconds !== undefined) patch.visit_seconds = parseInt(visit_seconds, 10) || 60;
+  let upd = await supabase.from('tasks').update(patch).eq('id', Number(req.params.id)).select().single();
+  if (upd.error && /visit_seconds/.test(upd.error.message || '')) {
+    delete patch.visit_seconds;
+    upd = await supabase.from('tasks').update(patch).eq('id', Number(req.params.id)).select().single();
+    if (!upd.error) return res.json({ ok: true, task: upd.data, _migration_needed: ['migration_task_seconds.sql'] });
+  }
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   return res.json({ ok: true, task: upd.data });
 });

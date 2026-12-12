@@ -238,7 +238,7 @@
       set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
-      set('sWebReward', s.web_visit_reward); set('sWebSeconds', s.web_visit_seconds); set('sChannelReward', s.channel_task_reward);
+      set('sWebReward', s.web_visit_reward); set('sChannelReward', s.channel_task_reward);
       set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
       set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username);
     }).catch(function () {});
@@ -439,7 +439,7 @@
       var kind = t.kind === 'tg_channel' ? 'Telegram চ্যানেল' : 'ওয়েব ভিজিট';
       return '<div class="row-item"><div class="row-ic">' + icon + '</div>' +
         '<div class="row-body"><div class="row-title">' + esc(t.title) + '</div>' +
-        '<div class="row-sub">' + kind + '</div></div>' +
+        '<div class="row-sub">' + kind + (t.kind === 'web_visit' ? ' · ⏱ ' + (Number(t.visit_seconds) || 60) + ' সেকেন্ড' : '') + (t.url ? ' · ' + esc(t.url) : '') + (t.channel_username ? ' · ' + esc(t.channel_username) : '') + '</div></div>' +
         '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div>' +
         (t.id ? '<button type="button" class="chip" onclick="editTask(' + t.id + ')">✏️ এডিট</button> <button type="button" class="chip" onclick="deleteTask(' + t.id + ')">🗑 মুছুন</button>' : '') + '</div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
@@ -478,7 +478,6 @@
         withdraw_recharge: document.getElementById('sRecharge').checked,
         withdraw_binance: document.getElementById('sBinance').checked,
         web_visit_reward: parseFloat(document.getElementById('sWebReward').value),
-        web_visit_seconds: parseInt(document.getElementById('sWebSeconds').value, 10) || 60,
         channel_task_reward: parseFloat(document.getElementById('sChannelReward').value),
         checkin_rewards: document.getElementById('sCheckinRewards').value.trim(),
         withdraw_fee_percent: parseFloat(document.getElementById('sWdFee').value) || 0,
@@ -502,7 +501,7 @@
       .catch(function () { msg('noticeMsg', 'Save failed — server unreachable.'); });
   };
   window.addTask = function () {
-    var t = { title: document.getElementById('taskTitle').value || 'New task', kind: document.getElementById('taskKind').value, reward: parseFloat(document.getElementById('taskReward').value) || 0 };
+    var t = { title: document.getElementById('taskTitle').value || 'New task', kind: document.getElementById('taskKind').value, reward: parseFloat(document.getElementById('taskReward').value) || 0, visit_seconds: parseInt(document.getElementById('taskSeconds').value, 10) || 60 };
     var target = (document.getElementById('taskTarget').value || '').trim();
     if (t.kind === 'tg_channel') t.channel_username = target;
     else t.url = target;
@@ -524,6 +523,7 @@
       '<label>' + (t.kind === 'tg_channel' ? 'চ্যানেল ইউজারনেম' : 'ওয়েবসাইট URL') + '</label>' +
       '<input id="etTarget" value="' + esc(t.kind === 'tg_channel' ? (t.channel_username || '') : (t.url || '')) + '">' +
       '<label>রিওয়ার্ড (৳)</label><input id="etReward" type="number" step="0.01" value="' + Number(t.reward || 0) + '">' +
+      (t.kind === 'web_visit' ? '<label>ভিজিট টাইমার (সেকেন্ড)</label><input id="etSeconds" type="number" min="5" value="' + (Number(t.visit_seconds) || 60) + '">' : '') +
       '<label class="check"><input type="checkbox" id="etActive"' + (t.active === false ? '' : ' checked') + '><span><b>চালু আছে</b><span>বন্ধ করলে ইউজাররা দেখবে না</span></span></label>',
       'সেভ করুন',
       function () {
@@ -533,7 +533,8 @@
           active: document.getElementById('etActive').checked
         };
         var target = document.getElementById('etTarget').value.trim();
-        if (t.kind === 'tg_channel') body.channel_username = target; else body.url = target;
+        if (t.kind === 'tg_channel') body.channel_username = target;
+        else { body.url = target; body.visit_seconds = parseInt(document.getElementById('etSeconds').value, 10) || 60; }
         adminFetch('/admin/tasks/' + id + '/update', { method: 'POST', body: JSON.stringify(body) })
           .then(function () { closeModal(); loadLiveTasks(); toast('✅ টাস্ক আপডেট হয়েছে'); })
           .catch(function () { toast('❌ টাস্ক আপডেট হয়নি।', false); });
