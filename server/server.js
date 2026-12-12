@@ -1070,6 +1070,21 @@ app.post('/admin/tasks/:id/delete', async (req, res) => {
   if (del.error) return res.status(500).json({ error: del.error.message });
   return res.json({ ok: true, deleted: del.data });
 });
+app.post('/admin/tasks/:id/update', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const { kind, title, channel_username, url, reward, active } = req.body || {};
+  const patch = {};
+  if (kind) patch.kind = kind;
+  if (title) patch.title = title;
+  if (channel_username !== undefined) patch.channel_username = channel_username || null;
+  if (url !== undefined) patch.url = url || null;
+  if (reward !== undefined) patch.reward = Number(reward) || 0;
+  if (active !== undefined) patch.active = !!active;
+  const upd = await supabase.from('tasks').update(patch).eq('id', Number(req.params.id)).select().single();
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  return res.json({ ok: true, task: upd.data });
+});
 app.post('/admin/withdrawals/:id/decide', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });

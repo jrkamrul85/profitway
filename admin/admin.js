@@ -93,6 +93,27 @@
   function methodClass(m) { return ({ bkash: 'bkash', nagad: 'nagad', rocket: 'rocket', recharge: 'recharge', binance: 'binance' })[m] || ''; }
   function methodLabel(m) { return ({ bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', recharge: 'Recharge', binance: 'Binance' })[m] || m; }
   function msg(id, text) { var e = document.getElementById(id); if (e) { e.textContent = text; e.classList.add('show'); } }
+  window.toast = function (text, ok) {
+    var wrap = document.getElementById('toastWrap'); if (!wrap) return;
+    var t = document.createElement('div');
+    t.className = 'toast ' + (ok === false ? 'err' : 'ok');
+    t.textContent = text;
+    wrap.appendChild(t);
+    setTimeout(function () { t.remove(); }, 4200);
+  };
+  var modalOnOk = null;
+  window.openModal = function (title, bodyHtml, okLabel, onOk) {
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalBody').innerHTML = bodyHtml;
+    var actions = document.getElementById('modalActions');
+    actions.innerHTML = '<button class="btn ghost" onclick="closeModal()">বাতিল</button>' +
+      (okLabel ? '<button class="btn" id="modalOkBtn">' + esc(okLabel) + '</button>' : '');
+    modalOnOk = onOk || null;
+    var okBtn = document.getElementById('modalOkBtn');
+    if (okBtn) okBtn.addEventListener('click', function () { if (modalOnOk) modalOnOk(); });
+    document.getElementById('modalWrap').style.display = 'flex';
+  };
+  window.closeModal = function () { document.getElementById('modalWrap').style.display = 'none'; modalOnOk = null; };
   // ---- Admin auth plumbing ----
   function adminHeaders() {
     var h = { 'Content-Type': 'application/json' };
@@ -162,9 +183,25 @@
       setSectionsVisible(true);
       var mode = document.getElementById('modeLine');
       if (mode) { mode.innerHTML = '<span class="dot"></span>Connected mode — API: ' + esc(API_BASE) + ' · Admin logged in ✓'; mode.classList.add('live'); }
-      if (d.total_users !== undefined) document.getElementById('statUsers').textContent = d.total_users;
-      if (d.ads_last_24h !== undefined) document.getElementById('statAds').textContent = d.ads_last_24h;
-      if (d.pending_withdrawals !== undefined) document.getElementById('statPending').textContent = d.pending_withdrawals;
+      var setStat = function (id, v) { var e = document.getElementById(id); if (e && v !== undefined) e.textContent = v; };
+      setStat('statUsers', d.total_users);
+      setStat('statAds', d.ads_last_24h);
+      setStat('statPending', d.pending_withdrawals);
+      setStat('statTotalAds', d.total_ads);
+      if (d.total_balance !== undefined) setStat('statRevenue', '৳' + Number(d.total_balance).toFixed(2));
+      if (d.pending_amount !== undefined) setStat('statPendingAmt', '৳' + Number(d.pending_amount).toFixed(2));
+      if (d.paid_amount !== undefined) setStat('statPaidAmt', '৳' + Number(d.paid_amount).toFixed(2));
+      setStat('statReferrals', d.total_referrals);
+      if (d.referral_earned !== undefined) setStat('statRefEarned', '৳' + Number(d.referral_earned).toFixed(2));
+      if (d.by_country) {
+        document.getElementById('countryTable').innerHTML =
+          Object.keys(d.by_country).sort(function (a, b) { return d.by_country[b].users - d.by_country[a].users; }).map(function (c) {
+            return '<div class="row-item"><div class="row-ic">🌍</div>' +
+              '<div class="row-body"><div class="row-title">' + esc(c) + '</div>' +
+              '<div class="row-sub">' + d.by_country[c].users + ' জন ইউজার</div></div>' +
+              '<div class="row-amt">' + d.by_country[c].ads + ' অ্যাড</div></div>';
+          }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
+      }
       loadLiveAll();
     }).catch(function () { /* 403 -> showAdminDenied already ran */ });
   }
@@ -201,6 +238,9 @@
       set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
+      set('sWebReward', s.web_visit_reward); set('sChannelReward', s.channel_task_reward);
+      set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
+      set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username);
     }).catch(function () {});
   }
 
@@ -216,11 +256,11 @@
     body.innerHTML = rows.map(function (u) {
       var initial = (u.name || '?').charAt(0).toUpperCase();
       return '<div class="row-item users-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
-        '<div class="row-body c-name"><div class="row-title">' + esc(u.name) + ' <span class="muted">@' + esc(u.username) + '</span></div>' +
+        '<div class="row-body c-name"><div class="row-title" style="cursor:pointer" onclick="showUserDetail(' + u.telegram_id + ')">' + esc(u.name || 'User') + ' <span class="muted">@' + esc(u.username || '') + '</span></div>' +
         '<div class="row-sub">ID ' + u.telegram_id + '</div></div>' +
         '<div class="c-country">' + esc(u.country) + '</div>' +
         '<div class="c-ads">' + u.total_ads + ' অ্যাড</div>' +
-        '<div class="row-amt c-amt">৳' + u.balance.toFixed(2) + '</div>' +
+        '<div class="row-amt c-amt">৳' + Number(u.balance || 0).toFixed(2) + '</div>' +
         '<span class="pill c-status ' + (u.banned ? 'banned' : 'active') + '">' + (u.banned ? '🚫 Banned' : '✅ Active') + '</span>' +
         '<div class="row-actions c-actions"><button class="btn sm ghost" title="এই ইউজারের হিস্টোরি দেখুন" onclick="showUserHistory(' + u.telegram_id + ')">📜 হিস্টোরি</button> <button class="btn sm ' + (u.banned ? 'ok' : 'danger') + '" onclick="toggleBan(' + u.telegram_id + ')">' + (u.banned ? 'Unban' : 'Ban') + '</button> <button class="btn sm ghost" title="ব্যালেন্স যোগ/বিয়োগ" onclick="adjustBalance(' + u.telegram_id + ')">💰 ব্যালেন্স</button></div></div>';
     }).join('') || '<div class="empty"><div class="big">🔍</div><b>No users found.</b>অন্য কিছু লিখে খুঁজে দেখুন।</div>';
@@ -237,15 +277,40 @@
     if (u) { u.banned = !u.banned; renderUsers(); }
   };
   window.adjustBalance = function (id) {
-    if (!live.authed) { alert('🔐 লগইন করুন — শুধু অ্যাডমিন ব্যালেন্স বদলাতে পারবে।'); return; }
-    var input = prompt('কত টাকা যোগ (+) বা বিয়োগ (−) করবেন? যেমন: 100 বা -100');
-    if (input === null) return;
-    var amount = parseFloat(input);
-    if (!isFinite(amount) || amount === 0) { alert('সঠিক পরিমাণ দিন (যেমন 100 বা -100)।'); return; }
-    if (!confirm('ইউজার ' + id + '-এর ব্যালেন্সে ৳' + amount + ' ' + (amount > 0 ? 'যোগ' : 'বিয়োগ') + ' করবেন?')) return;
-    adminFetch('/admin/users/' + id + '/balance', { method: 'POST', body: JSON.stringify({ amount: amount }) })
-      .then(function (d) { loadLiveUsers(); alert('✅ নতুন ব্যালেন্স: ৳' + Number(d.balance).toFixed(2)); })
-      .catch(function () { alert('❌ ব্যালেন্স বদলানো যায়নি।'); });
+    if (!live.authed) { toast('🔐 লগইন করুন — শুধু অ্যাডমিন ব্যালেন্স বদলাতে পারবে।', false); return; }
+    var u = (live.users || []).find(function (x) { return x.telegram_id === id; });
+    openModal('💰 ব্যালেন্স যোগ / বিয়োগ',
+      '<p class="muted">ইউজার: <b>' + esc(u ? (u.name || 'User') : 'User') + '</b> (ID ' + id + ') · বর্তমান ব্যালেন্স <b>৳' + Number(u ? u.balance : 0).toFixed(2) + '</b></p>' +
+      '<label>পরিমাণ (৳) — যোগ করতে পজিটিভ, বিয়োগ করতে নেগেটিভ</label>' +
+      '<input id="balAmount" type="number" step="0.01" placeholder="যেমন: 100 বা -100">' +
+      '<div style="display:flex;gap:8px;margin-top:10px">' +
+      [50, 100, 200, 500].map(function (a) { return '<button type="button" class="chip" onclick="document.getElementById(\'balAmount\').value=' + a + '">+৳' + a + '</button>'; }).join('') +
+      '</div>',
+      'সেভ করুন',
+      function () {
+        var amount = parseFloat(document.getElementById('balAmount').value);
+        if (!isFinite(amount) || amount === 0) { toast('সঠিক পরিমাণ দিন (যেমন 100 বা -100)।', false); return; }
+        adminFetch('/admin/users/' + id + '/balance', { method: 'POST', body: JSON.stringify({ amount: amount }) })
+          .then(function (d) { closeModal(); loadLiveUsers(); toast('✅ নতুন ব্যালেন্স: ৳' + Number(d.balance).toFixed(2)); })
+          .catch(function () { toast('❌ ব্যালেন্স বদলানো যায়নি।', false); });
+      });
+  };
+  window.showUserDetail = function (id) {
+    var u = (live.users || []).find(function (x) { return x.telegram_id === id; });
+    if (!u) return;
+    openModal('👤 ' + (u.name || 'User'),
+      '<div class="detail-grid">' +
+      '<div><small>Telegram ID</small><b>' + u.telegram_id + '</b></div>' +
+      '<div><small>ইউজারনেম</small><b>' + esc(u.username ? '@' + u.username : '—') + '</b></div>' +
+      '<div><small>ব্যালেন্স</small><b>৳' + Number(u.balance || 0).toFixed(2) + '</b></div>' +
+      '<div><small>মোট অ্যাড</small><b>' + (u.total_ads || 0) + '</b></div>' +
+      '<div><small>দেশ</small><b>' + esc(u.country || '—') + '</b></div>' +
+      '<div><small>স্ট্যাটাস</small><b>' + (u.banned ? '🚫 Banned' : '✅ Active') + '</b></div>' +
+      '<div><small>জয়েন</small><b>' + esc(u.created_at ? new Date(u.created_at).toLocaleDateString('bn-BD') : '—') + '</b></div>' +
+      '<div><small>রেফারার</small><b>' + esc(u.referred_by || '—') + '</b></div>' +
+      '</div>',
+      '📜 হিস্টোরি দেখুন',
+      function () { closeModal(); showUserHistory(id); });
   };
   function renderWithdrawals() {
     var body = document.getElementById('wdBody');
@@ -376,7 +441,7 @@
         '<div class="row-body"><div class="row-title">' + esc(t.title) + '</div>' +
         '<div class="row-sub">' + kind + '</div></div>' +
         '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div>' +
-        (t.id ? '<button type="button" class="chip" onclick="deleteTask(' + t.id + ')">🗑 মুছুন</button>' : '') + '</div>';
+        (t.id ? '<button type="button" class="chip" onclick="editTask(' + t.id + ')">✏️ এডিট</button> <button type="button" class="chip" onclick="deleteTask(' + t.id + ')">🗑 মুছুন</button>' : '') + '</div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
   }
   window.saveSettings = function () {
@@ -411,9 +476,21 @@
         withdraw_nagad: document.getElementById('sNagad').checked,
         withdraw_rocket: document.getElementById('sRocket').checked,
         withdraw_recharge: document.getElementById('sRecharge').checked,
-        withdraw_binance: document.getElementById('sBinance').checked
+        withdraw_binance: document.getElementById('sBinance').checked,
+        web_visit_reward: parseFloat(document.getElementById('sWebReward').value),
+        channel_task_reward: parseFloat(document.getElementById('sChannelReward').value),
+        checkin_rewards: document.getElementById('sCheckinRewards').value.trim(),
+        withdraw_fee_percent: parseFloat(document.getElementById('sWdFee').value) || 0,
+        withdraw_presets: document.getElementById('sWdPresets').value.trim(),
+        support_username: document.getElementById('sSupport').value.trim(),
+        channel_username: document.getElementById('sChannel').value.trim()
       })
-    }).then(function () { msg('settingsMsg', 'Settings saved to server.'); })
+    }).then(function (d) {
+        if (d && d._migration_needed && d._migration_needed.length) {
+          msg('settingsMsg', '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু নতুন টাকার ফিল্ডগুলোর জন্য Supabase-এ migration_amounts.sql চালাতে হবে।');
+          toast('⚠️ Migration দরকার — নতুন ফিল্ড সেভ হয়নি', false);
+        } else { msg('settingsMsg', '✅ Settings saved to server.'); toast('✅ সেটিংস সেভ হয়েছে'); }
+      })
       .catch(function () { msg('settingsMsg', 'Save failed — server unreachable.'); });
   };
   window.saveNotice = function () {
@@ -437,6 +514,29 @@
     adminFetch('/admin/tasks', { method: 'POST', body: JSON.stringify(t) })
       .then(function () { loadLiveTasks(); msg('taskMsg', '✅ Task saved to server.'); })
       .catch(function () { msg('taskMsg', 'Save failed — server unreachable.'); });
+  };
+  window.editTask = function (id) {
+    var t = (live.tasks || []).find(function (x) { return x.id === id; });
+    if (!t) return;
+    openModal('✏️ টাস্ক এডিট',
+      '<label>টাইটেল</label><input id="etTitle" value="' + esc(t.title) + '">' +
+      '<label>' + (t.kind === 'tg_channel' ? 'চ্যানেল ইউজারনেম' : 'ওয়েবসাইট URL') + '</label>' +
+      '<input id="etTarget" value="' + esc(t.kind === 'tg_channel' ? (t.channel_username || '') : (t.url || '')) + '">' +
+      '<label>রিওয়ার্ড (৳)</label><input id="etReward" type="number" step="0.01" value="' + Number(t.reward || 0) + '">' +
+      '<label class="check"><input type="checkbox" id="etActive"' + (t.active === false ? '' : ' checked') + '><span><b>চালু আছে</b><span>বন্ধ করলে ইউজাররা দেখবে না</span></span></label>',
+      'সেভ করুন',
+      function () {
+        var body = {
+          title: document.getElementById('etTitle').value.trim(),
+          reward: parseFloat(document.getElementById('etReward').value) || 0,
+          active: document.getElementById('etActive').checked
+        };
+        var target = document.getElementById('etTarget').value.trim();
+        if (t.kind === 'tg_channel') body.channel_username = target; else body.url = target;
+        adminFetch('/admin/tasks/' + id + '/update', { method: 'POST', body: JSON.stringify(body) })
+          .then(function () { closeModal(); loadLiveTasks(); toast('✅ টাস্ক আপডেট হয়েছে'); })
+          .catch(function () { toast('❌ টাস্ক আপডেট হয়নি।', false); });
+      });
   };
   window.deleteTask = function (id) {
     if (!live.authed) { msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক মুছতে পারবে।'); return; }

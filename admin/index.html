@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -72,7 +72,12 @@
         <div class="stat"><div class="ic-tile">👥</div><b id="statUsers">0</b><span>মোট ইউজার · Total users</span></div>
         <div class="stat"><div class="ic-tile">▶️</div><b id="statAds">0</b><span>অ্যাড (২৪ ঘণ্টা) · Ads 24h</span></div>
         <div class="stat"><div class="ic-tile">⏳</div><b id="statPending">0</b><span>পেন্ডিং উইথড্র · Pending withdrawals</span></div>
-        <div class="stat hero"><div class="ic-tile">💰</div><b id="statRevenue">৳0</b><span>আনুমানিক আয় (২৪ ঘণ্টা) · Revenue est. 24h</span></div>
+        <div class="stat hero"><div class="ic-tile">💰</div><b id="statRevenue">৳0</b><span>ইউজারদের মোট ব্যালেন্স · Total liability</span></div>
+        <div class="stat"><div class="ic-tile">▶️</div><b id="statTotalAds">0</b><span>সর্বমোট অ্যাড · Total ads</span></div>
+        <div class="stat"><div class="ic-tile">⏳</div><b id="statPendingAmt">৳0</b><span>পেন্ডিং উইথড্র টাকা · Pending amount</span></div>
+        <div class="stat"><div class="ic-tile">✅</div><b id="statPaidAmt">৳0</b><span>মোট পেইড · Total paid</span></div>
+        <div class="stat"><div class="ic-tile">👥</div><b id="statReferrals">0</b><span>মোট রেফারেল · Referrals</span></div>
+        <div class="stat"><div class="ic-tile">🎁</div><b id="statRefEarned">৳0</b><span>রেফারেল কমিশন মোট · Referral earned</span></div>
       </div>
       <div class="sec-label">🌍 দেশ অনুযায়ী ইউজার <span class="muted">Users by country</span></div>
       <div class="row-list" id="countryTable"></div>
@@ -135,7 +140,14 @@
           <div><label>সর্বনিম্ন উইথড্র (৳)</label><input id="sMinWd" type="number" value="100"></div>
           <div><label>রেফারেল কমিশন % (১০০ অ্যাডের পর)</label><input id="sRefPct" type="number" value="5"></div>
           <div><label>রেফারেল যাচাই — সর্বনিম্ন অ্যাড</label><input id="sRefAds" type="number" value="100"></div>
-          <div><label>অ্যাডের মাঝে বিরতি (সেকেন্ড)</label><input id="sCooldown" type="number" value="15"></div>
+          <div><label>অ্যাডের মাঝে বিরতি (সেকেন্ড)</label><input id="sCooldown" type="number" value="1"></div>
+          <div><label>ওয়েব ভিজিট রিওয়ার্ড (৳)</label><input id="sWebReward" type="number" step="0.01" value="0.30"></div>
+          <div><label>চ্যানেল জয়েন রিওয়ার্ড (৳)</label><input id="sChannelReward" type="number" step="0.01" value="1.00"></div>
+          <div><label>চেক-ইন রিওয়ার্ড (৭ দিন, কমা দিয়ে)</label><input id="sCheckinRewards" value="0.5,0.5,0.5,1,1,1.5,2"></div>
+          <div><label>উইথড্র ফি %</label><input id="sWdFee" type="number" step="0.1" value="0"></div>
+          <div><label>উইথড্র প্রিসেট (কমা দিয়ে)</label><input id="sWdPresets" value="100,200,500"></div>
+          <div><label>সাপোর্ট ইউজারনেম</label><input id="sSupport" value="@ProfitWayBD_Bot"></div>
+          <div><label>চ্যানেল ইউজারনেম</label><input id="sChannel" value="@ProfitWayBDBot"></div>
         </div>
         <label class="check"><input type="checkbox" id="sGigapub" checked><span><b>Gigapub চালু</b><span>Gigapub ads enabled — বন্ধ করলে অ্যাড দেখানো বন্ধ হবে।</span></span></label>
 
@@ -200,7 +212,7 @@
           <div><label>রিওয়ার্ড (৳)</label><input id="taskReward" type="number" step="0.01" value="1.00"></div>
         </div>
         <label>টাইটেল</label><input id="taskTitle" placeholder="Join Telegram Channel">
-        <label>চ্যানেল / URL</label><input id="taskTarget" placeholder="@ProfitWayBD বা https://…">
+        <label>চ্যানেল / URL</label><input id="taskTarget" placeholder="@ProfitWayBDBot বা https://…">
         <button class="btn" onclick="addTask()">➕ টাস্ক যোগ করুন</button>
         <div class="msg" id="taskMsg"></div>
         <button class="btn ghost" onclick="runRevokeCheck()">🔍 চ্যানেল লিভ চেক</button>
@@ -212,6 +224,14 @@
     </section>
   </main>
 </div>
-<script src="admin.js?v=10"></script>
+<div id="modalWrap" class="modal-wrap" style="display:none">
+  <div class="modal-card">
+    <div class="modal-head"><h3 id="modalTitle">—</h3><button class="modal-x" onclick="closeModal()">✕</button></div>
+    <div id="modalBody"></div>
+    <div class="modal-actions" id="modalActions"></div>
+  </div>
+</div>
+<div id="toastWrap" class="toast-wrap"></div>
+<script src="admin.js?v=11"></script>
 </body>
 </html>
