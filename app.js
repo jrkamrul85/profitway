@@ -185,8 +185,8 @@
         : '৳' + fmt(state.balance) + ' · উইথড্র করা যাবে ✓';
     }
     // Approved design shows the reward RANGE, not the single server value.
-    var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳0.05–0.08';
-    var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳0.05–0.08';
+    var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + Number(CFG.rewardPerAd || 0.06).toFixed(2);
+    var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + Number(CFG.rewardPerAd || 0.06).toFixed(2);
     var pu = document.getElementById('profileUser'); if (pu) pu.textContent = u.username ? '@' + u.username : '—';
     var pi = document.getElementById('profileId'); if (pi) pi.textContent = u.id || '—';
     var pa = document.getElementById('profileAds'); if (pa) pa.textContent = state.totalAds;
@@ -203,7 +203,7 @@
     if (rp) rp.style.width = Math.min(100, (state.totalAds / CFG.referralVerifyAds) * 100) + '%';
     var rh = document.getElementById('refHint');
     if (rh) rh.textContent = state.totalAds >= CFG.referralVerifyAds
-      ? 'আপনি ১০০+ অ্যাড দেখেছেন — আপনার রেফারার (যদি থাকে) এখন আপনার আয়ের ৫% পাচ্ছেন।'
+      ? 'আপনি ' + CFG.referralVerifyAds + '+ অ্যাড দেখেছেন — আপনার রেফারার (যদি থাকে) এখন আপনার আয়ের ' + CFG.referralPercent + '% পাচ্ছেন।'
       : 'আরও ' + Math.max(0, CFG.referralVerifyAds - state.totalAds) + 'টি অ্যাড দেখলে আপনার রেফারার আপনার আয়ের ৫% পেতে শুরু করবেন।';
     renderCheckin(); renderHistory(); renderTgBadge();
   }
@@ -254,7 +254,7 @@
   function histRow(h) {
     var cls = h.amount >= 0 ? 'plus' : 'minus';
     var sign = h.amount >= 0 ? '+' : '−';
-    return '<div class="row-item"><div class="ri">' + histIcon(h.type) + '</div><div class="rt"><b>' + h.type + '</b><small>' + h.date + ' · ' + h.status + '</small></div><span class="amt2 ' + cls + '">' + sign + '৳' + fmt(Math.abs(h.amount)) + '</span></div>';
+    return '<div class="row-item"><div class="ri">' + histIcon(h.type) + '</div><div class="rt"><b>' + escHtml(h.type) + '</b><small>' + escHtml(h.date) + ' · ' + escHtml(h.status) + '</small></div><span class="amt2 ' + cls + '">' + sign + '৳' + fmt(Math.abs(h.amount)) + '</span></div>';
   }
   function renderHistory() {
     // History summary strip — totals across all entries.
@@ -307,7 +307,7 @@
   // ---- country gate: foreign-only while bd_allowed is OFF (admin toggle) ----
   // The server decides; the client only shows the message. VPN is allowed.
   function gateMessage() {
-    return '❌ This app is for users outside Bangladesh right now (admin setting: BD off). VPN use is allowed.';
+    return '❌ This app is currently available for users outside Bangladesh. VPN use is allowed.';
   }
   // Hide completed task cards everywhere (Earn hub + Tasks screen).
   function isTaskCompleted(task) {
@@ -408,6 +408,52 @@
       });
     }).catch(function () { applyTaskVisibility(); }).then(function () { tasksLoading = false; });
   }
+  // Admin settings sync: every amount/limit shown comes from the server.
+  function loadSettings() {
+    if (!CFG.apiBase) return Promise.resolve();
+    return fetch(CFG.apiBase + '/settings').then(function (r) { return r.json(); }).then(function (j) {
+      var st = j && j.settings; if (!st) return;
+      if (st.reward_per_ad != null) CFG.rewardPerAd = Number(st.reward_per_ad);
+      if (st.hourly_limit != null) CFG.hourlyLimit = Number(st.hourly_limit);
+      if (st.daily_limit != null) CFG.dailyLimit = Number(st.daily_limit);
+      if (st.min_withdraw != null) CFG.minWithdraw = Number(st.min_withdraw);
+      if (st.referral_percent != null) CFG.referralPercent = Number(st.referral_percent);
+      if (st.referral_verify_ads != null) CFG.referralVerifyAds = Number(st.referral_verify_ads);
+      if (st.ad_cooldown_seconds != null) CFG.adCooldownSeconds = Math.min(Number(st.ad_cooldown_seconds), 1);
+      if (st.checkin_rewards) CFG.checkinRewards = String(st.checkin_rewards).split(',').map(Number);
+      if (st.withdraw_presets) CFG.withdrawPresets = String(st.withdraw_presets).split(',').map(Number);
+      if (st.withdraw_fee_percent != null) CFG.withdrawFeePercent = Number(st.withdraw_fee_percent);
+      if (st.support_username) CFG.supportUsername = st.support_username;
+      if (st.channel_username) CFG.channelUsername = st.channel_username;
+      CFG.offerwallEnabled = !!st.offerwall_enabled;
+      if (st.offerwall_project_id) CFG.offerwallProjectId = st.offerwall_project_id;
+      if (st.offerwall_max_reward != null) CFG.offerwallMaxReward = Number(st.offerwall_max_reward);
+      CFG.withdrawMethods = { bkash: st.withdraw_bkash !== false, nagad: st.withdraw_nagad !== false, rocket: st.withdraw_rocket !== false, recharge: st.withdraw_recharge !== false, binance: st.withdraw_binance !== false };
+      applySettingsToUi();
+      render();
+    }).catch(function () {});
+  }
+  function applySettingsToUi() {
+    var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
+    var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
+    document.querySelectorAll('#wdMethodGrid .method').forEach(function (b) {
+      var m = b.getAttribute('data-method');
+      if (CFG.withdrawMethods && m !== 'more') b.style.display = CFG.withdrawMethods[m] ? '' : 'none';
+    });
+    var presets = document.getElementById('wdPresets');
+    if (presets && CFG.withdrawPresets) {
+      presets.innerHTML = CFG.withdrawPresets.map(function (a, i) {
+        return '<button type="button" class="preset' + (i === 0 ? ' selected' : '') + '" data-amount="' + a + '">৳' + a + '</button>';
+      }).join('');
+      bindPresets();
+    }
+    var support = document.getElementById('supportLine');
+    if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
+    var chName = document.getElementById('channelName');
+    if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBDBot';
+    var fee = document.getElementById('wdFeeLine');
+    if (fee) fee.textContent = CFG.withdrawFeePercent > 0 ? ('উইথড্র ফি ' + CFG.withdrawFeePercent + '% কাটা হবে।') : '';
+  }
   // Fetch profile (level + gate status) once when connected.
   function loadMe() {
     if (!CFG.apiBase) return;
@@ -422,6 +468,12 @@
       if (typeof b.balance === 'number') state.balance = b.balance;
       if (typeof b.total_ads === 'number') state.totalAds = b.total_ads;
       state.allowed = b.allowed !== false;
+      if (typeof b.referral_count === 'number') state.refCount = b.referral_count;
+      if (typeof b.referral_verified === 'number') state.refVerified = b.referral_verified;
+      if (typeof b.referral_earned === 'number') state.refEarned = b.referral_earned;
+      if (Array.isArray(b.checkins)) {
+        state.checkins = b.checkins.map(function (d) { return new Date(d + 'T00:00:00Z').toDateString(); }).reverse();
+      }
       save(); render();
       // History comes from the server — replace any stale local copy.
       apiPost('/history', {}).then(function (h) {
@@ -477,7 +529,7 @@
     apiPost('/missions/status', {}).then(function (res) {
       var b = res.body || {};
       if (b.error === 'bd_not_allowed') { showMsg('missionMsg', gateMessage(), false); return; }
-      wrap.innerHTML = b.missions ? missionRows(b.missions.map(function (m) { m.adsToday = b.ads_today; return m; })) : '<p class="muted">Missions are disabled by admin.</p>';
+      wrap.innerHTML = b.missions ? missionRows(b.missions.map(function (m) { m.adsToday = b.ads_today; return m; })) : '<p class="muted">মিশন এখন বন্ধ আছে।</p>';
     }).catch(function () { showMsg('missionMsg', '❌ Could not load missions (server unreachable).', false); });
   };
   window.claimMission = function (key) {
@@ -540,7 +592,7 @@
         var self = row.is_self || row.self;
         return '<div class="row-item"' + (self ? ' style="border-color:var(--brand);background:var(--brand-soft);"' : '') + '><div class="ri"><b>#' + row.rank + '</b></div><div class="rt"><b>' + row.name + (row.username ? ' <span style="color:#76707a;font-weight:400;">@' + row.username + '</span>' : '') + '</b><small>' + (row.country || '—') + ' · লেভেল ' + row.level + '</small></div><span class="amt2">' + row.ads + ' অ্যাড</span></div>';
       }).join('');
-      if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 Admin prize enabled this week: ৳' + d.prize_amount + ' for the top user (paid manually by admin).', true);
+      if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 এই সপ্তাহে সেরা ইউজারের জন্য ৳' + d.prize_amount + ' পুরস্কার আছে।', true);
     }).catch(function () { emptyState('লিডারবোর্ড লোড করা যায়নি।'); });
   };
 
@@ -676,12 +728,6 @@
           showMsg(msgId, gateMessage(), false);
         } else {
           showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
-          // TEMP diagnostic: ask server which initData check fails.
-          if (j.error === 'invalid initData') {
-            apiPost('/debug/verify', {}).then(function (d) {
-              showMsg(msgId, '🔍 Debug: ' + JSON.stringify(d.body), false);
-            }).catch(function () {});
-          }
         }
       }).catch(function () {
         adInFlight = false;
@@ -716,17 +762,29 @@
     if (b) b.addEventListener('click', function () { tryWatchAd(idx === 0 ? 'adMsg' : 'adMsg2'); });
   });
 
-  // ---- check-in ----
+  // ---- check-in (server-credited) ----
   var checkinBtn = document.getElementById('checkinBtn');
   if (checkinBtn) checkinBtn.addEventListener('click', function () {
-    var today = new Date().toDateString();
-    if (state.checkins.indexOf(today) >= 0) { showMsg('checkinMsg', 'Already checked in today.', false); return; }
-    var reward = CFG.checkinRewards[Math.min(state.checkins.length, 6)];
-    state.checkins.push(today);
-    addBalance(reward);
-    pushHistory('Check-in day ' + state.checkins.length, reward, 'Credited');
-    save(); render();
-    showMsg('checkinMsg', '✅ Checked in! ৳' + reward + ' credited.', true);
+    if (!CFG.apiBase) { showMsg('checkinMsg', 'সার্ভার কানেক্ট হয়নি।', false); return; }
+    showMsg('checkinMsg', 'যাচাই হচ্ছে…', true);
+    apiPost('/checkin', {}).then(function (res) {
+      var j = res.body || {};
+      if (j.credited) {
+        state.balance = j.balance;
+        addTodayEarned(j.reward || 0);
+        pushHistory('Check-in day ' + (j.streak || 1), j.reward || 0, 'Credited');
+        var today = new Date().toDateString();
+        if (state.checkins.indexOf(today) < 0) state.checkins.push(today);
+        save(); render();
+        showMsg('checkinMsg', '✅ চেক-ইন সম্পূর্ণ! ৳' + Number(j.reward || 0).toFixed(2) + ' যোগ হয়েছে।', true);
+      } else if (j.duplicate) {
+        showMsg('checkinMsg', 'আজকের চেক-ইন ইতিমধ্যে করা হয়েছে।', false);
+      } else if (j.error === 'bd_not_allowed') {
+        showMsg('checkinMsg', gateMessage(), false);
+      } else {
+        showMsg('checkinMsg', '❌ চেক-ইন হয়নি। আবার চেষ্টা করুন।', false);
+      }
+    }).catch(function () { showMsg('checkinMsg', '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
   });
 
   // ---- shared task actions (dynamic server tasks + hardcoded fallback) ----
@@ -874,14 +932,17 @@
 
   // ---- withdraw ----
   var selectedAmount = 100;
-  document.querySelectorAll('#wdPresets .preset').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      document.querySelectorAll('#wdPresets .preset').forEach(function (b) { b.classList.remove('selected'); });
-      btn.classList.add('selected');
-      selectedAmount = parseInt(btn.getAttribute('data-amount'), 10);
-      var amt = document.getElementById('wdAmount'); if (amt) amt.value = selectedAmount;
+  function bindPresets() {
+    document.querySelectorAll('#wdPresets .preset').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('#wdPresets .preset').forEach(function (b) { b.classList.remove('selected'); });
+        btn.classList.add('selected');
+        selectedAmount = parseInt(btn.getAttribute('data-amount'), 10);
+        var amt = document.getElementById('wdAmount'); if (amt) amt.value = selectedAmount;
+      });
     });
-  });
+  }
+  bindPresets();
   var wdBtn = document.getElementById('wdSubmitBtn');
   if (wdBtn) wdBtn.addEventListener('click', function () {
     var amt = parseFloat(document.getElementById('wdAmount').value) || selectedAmount;
@@ -895,9 +956,9 @@
     // locally. (The old code deducted locally AND on the server.)
     if (!CFG.apiBase) {
       state.balance = Math.round((state.balance - amt) * 100) / 100;
-      pushHistory('Withdraw (' + method + ')', -amt, 'Pending admin review');
+      pushHistory('Withdraw (' + method + ')', -amt, 'Pending review');
       save(); render();
-      showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Admin will review it.', true);
+      showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Payment after approval.', true);
       return;
     }
     apiPost('/withdraw-request', { amount: amt, method: method, account: account }).then(function (res) {
@@ -905,9 +966,9 @@
       if (j.ok) {
         if (typeof j.balance === 'number') state.balance = j.balance;
         else state.balance = Math.round((state.balance - amt) * 100) / 100;
-        pushHistory('Withdraw (' + method + ')', -amt, 'Pending admin review');
+        pushHistory('Withdraw (' + method + ')', -amt, 'Pending review');
         save(); render();
-        showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Admin will review it.', true);
+        showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Payment after approval.', true);
       } else {
         showMsg('wdMsg', '❌ Withdrawal failed: ' + (j.error || 'unknown error') + ' — balance unchanged.', false);
       }
@@ -937,7 +998,7 @@
   applyTheme();
   render();
   applyTaskVisibility(); // hide locally-known completed tasks immediately
-  loadMe(); // connected mode: fetch level + country-gate status from server
+  loadSettings().then(loadMe); // settings first, then profile
   loadTasks(); // admin-added tasks appear on every app open
   maybeShowOfferwall();
 })();

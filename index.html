@@ -7,9 +7,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=23">
+    <link rel="stylesheet" href="styles.css?v=24">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=23"></script>
+    <script src="config.js?v=24"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -178,7 +178,7 @@
             </div>
 
             <div class="ad-slot">Interstitial Ad এখানে আসে · Gigapub</div>
-            <p class="note" style="font-size:12.5px;margin-top:10px;">ফাইনাল নিয়ম: প্রতি অ্যাড ৳0.05–৳0.08, ঘণ্টায় ৫০ ও দিনে ২০০ লিমিট — রেট অ্যাডমিন থেকে এই রেঞ্জে বদলানো যায়।</p>
+            <p class="note" style="font-size:12.5px;margin-top:10px;">প্রতি অ্যাডে রিওয়ার্ড, ঘণ্টায় ও দিনে অ্যাডের লিমিট উপরে দেখানো হয়েছে।</p>
         </section>
 
         <section class="screen" id="screen-checkin">
@@ -211,7 +211,7 @@
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
                 <div><div class="page-title">লিডারবোর্ড</div><small class="page-sub">সপ্তাহের সেরা আয়কারী</small></div>
             </div>
-            <p class="note" style="font-size:12.5px;">সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)। শুধু ব্যাজ — অ্যাডমিন প্রাইজ চালু না করলে কোনো নগদ পুরস্কার নেই।</p>
+            <p class="note" style="font-size:12.5px;">সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)।</p>
             <div class="podium" id="leaderboardPodium"></div>
             <div id="leaderboardBody"></div>
             <div class="msg" id="leaderboardMsg"></div>
@@ -232,7 +232,7 @@
                 <button type="button" class="go-btn" id="joinChannelBtn">জয়েন করুন</button>
                 <button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" id="verifyChannelBtn">Verify করুন</button>
                 <div class="msg" id="tgMsg"></div>
-                <p class="note" style="font-size:12.5px;margin-top:10px;">Verify সার্ভার থেকে Telegram Bot API <code>getChatMember</code> দিয়ে যাচাই হয়। বটকে চ্যানেলের অ্যাডমিন হতে হবে। জয়েন না করে Verify চাপলে সবসময় ব্যর্থ হবে, কোনো রিওয়ার্ড মিলবে না।</p>
+                <p class="note" style="font-size:12.5px;margin-top:10px;">আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন। জয়েন না করে Verify চাপলে রিওয়ার্ড মিলবে না।</p>
             </div>
 
             <div class="task-card" data-task-kind="web_visit" data-fallback-task="1">
@@ -293,7 +293,7 @@
         <section class="screen" id="screen-withdraw">
             <div class="page-head">
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
-                <div><div class="page-title">উইথড্র</div><small class="page-sub">মিনিমাম ৳100 · প্রিসেট ৳100/200/500 · অ্যাডমিন অনুমোদনের পর পেমেন্ট</small></div>
+                <div><div class="page-title">উইথড্র</div><small class="page-sub">মিনিমাম ৳100 · প্রিসেট ৳100/200/500 · অনুমোদনের পর পেমেন্ট</small></div>
             </div>
 
             <div class="balance-card balance-card-sm">
@@ -362,7 +362,7 @@
             </div>
 
             <button type="button" class="claim-btn" style="width:100%;min-height:48px;font-size:14px;" id="wdSubmitBtn">রিকোয়েস্ট পাঠান</button>
-            <div class="msg" id="wdMsg"></div>
+            <p class="note" id="wdFeeLine"></p><div class="msg" id="wdMsg"></div>
 
             <div class="sec-label">উইথড্র হিস্টোরি</div>
             <div id="wdHistory">
@@ -463,7 +463,7 @@
             </div>
 
             <div class="mini-label">সাপোর্ট ও FAQ</div>
-            <div class="task-card"><b>৳100 তুলতে কতদিন লাগবে?</b><small>দিনে ২০০ অ্যাড দেখলে প্রতি অ্যাড ৳0.05–৳0.08 হিসেবে প্রায় ৭–১০ দিনে ৳100 হয়ে যায়। রিকোয়েস্টের পর অ্যাডমিন অনুমোদন হলেই পেমেন্ট যায়।</small></div>
+            <div class="task-card"><b>৳100 তুলতে কতদিন লাগবে?</b><small>দিনে ২০০ অ্যাড দেখলে প্রতি অ্যাড ৳0.05–৳0.08 হিসেবে প্রায় ৭–১০ দিনে ৳100 হয়ে যায়। রিকোয়েস্টের পর অনুমোদন হলেই পেমেন্ট যায়।</small></div>
             <div class="task-card"><b>রেফার কমিশন কখন শুরু হয়?</b><small>রেফার করা বন্ধু ১০০টা অ্যাড দেখলে ভেরিফায়েড হয় — তারপর থেকে তার আয়ের ৫% তুমি পাবে।</small></div>
             <div class="task-card"><b>অ্যাড দেখলেও রিওয়ার্ড আসেনি কেন?</b><small>অ্যাড পুরো শেষ না হলে, মাঝপথে বের হলে বা অ্যাড ফেইল হলে রিওয়ার্ড যোগ হয় না — সফলভাবে শেষ হলেই সার্ভার থেকে রিওয়ার্ড আসে।</small></div>
             <div class="task-card"><b>চ্যানেল টাস্কে Verify ফেইল হচ্ছে কেন?</b><small>সার্ভার চেক করে আপনি সত্যিই চ্যানেলের মেম্বার কিনা। জয়েন না করে থাকলে বা চ্যানেল ছেড়ে গেলে Verify ফেইল হবে — আগে জয়েন করুন, তারপর আবার Verify চাপুন।</small></div>
@@ -481,7 +481,7 @@
             <div class="card" style="margin-top:12px;">
                 <h3>ProfitWay · v1.0</h3>
                 <p class="muted" style="font-size:12.5px;">Telegram Mini App · Phase 1 · @ProfitWayBD_Bot</p>
-                <p class="muted" style="font-size:12.5px;">এক Telegram ID-তে এক অ্যাকাউন্ট। ফেক ভিউ / একাধিক অ্যাকাউন্ট = ব্যান, পেআউট নেই। VPN ব্যবহার করা যায়। অ্যাড না দেখলে রিওয়ার্ড নেই। উইথড্র অ্যাডমিন রিভিউয়ের পর অনুমোদন হয়।</p>
+                <p class="muted" style="font-size:12.5px;">এক Telegram ID-তে এক অ্যাকাউন্ট। ফেক ভিউ / একাধিক অ্যাকাউন্ট = ব্যান, পেআউট নেই। VPN ব্যবহার করা যায়। অ্যাড না দেখলে রিওয়ার্ড নেই। উইথড্র রিভিউয়ের পর অনুমোদন হয়।</p>
                 <p class="muted" style="font-size:12.5px;">সাপোর্ট: <span id="supportLine">@ProfitWayBD_Bot</span> · jrkamrul85@gmail.com</p>
             </div>
         </section>
@@ -505,6 +505,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=23"></script>
+    <script src="app.js?v=24"></script>
 </body>
 </html>
