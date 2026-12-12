@@ -257,7 +257,7 @@ function missionDefs(settings) {
 }
 
 app.get('/health', (req, res) => res.json({
-  ok: true, app: 'ProfitWay', version: 'sig-fix-1', time: new Date().toISOString(),
+  ok: true, app: 'ProfitWay', version: 'hmac-fix-2', time: new Date().toISOString(),
   // Safe diagnostics only — never the secret values themselves.
   bot_token_format_ok: /^\d+:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN || ''),
   bot_id_matches: (BOT_TOKEN || '').split(':')[0] === '9134686155',
@@ -449,9 +449,13 @@ app.post('/debug/verify', (req, res) => {
     const pairs = [];
     for (const [k, v] of p) pairs.push(k + '=' + v);
     pairs.sort();
-    const secretKey = crypto.createHash('sha256').update(BOT_TOKEN).digest();
-    const hmac = crypto.createHmac('sha256', secretKey).update(pairs.join('\n')).digest('hex');
-    return hmac === hash.toLowerCase();
+    const secrets = [
+      crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest(),
+      crypto.createHash('sha256').update(BOT_TOKEN).digest()
+    ];
+    return secrets.some(function (secretKey) {
+      return crypto.createHmac('sha256', secretKey).update(pairs.join('\n')).digest('hex') === hash.toLowerCase();
+    });
   }
   res.json({
     fields, hash_len: hash.length, initdata_len: initData.length,
