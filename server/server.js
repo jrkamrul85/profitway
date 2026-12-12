@@ -250,6 +250,17 @@ app.get('/health', (req, res) => res.json({
   bot_id_matches: (BOT_TOKEN || '').split(':')[0] === '9134686155',
   supabase_key_set: !!(process.env.SUPABASE_SERVICE_KEY && process.env.SUPABASE_SERVICE_KEY !== 'PASTE_SERVICE_KEY_HERE')
 }));
+// Diagnostic: does the configured bot token actually work with Telegram?
+// Reports only ok + bot username, never the token.
+app.get('/health/bot', async (req, res) => {
+  try {
+    const r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/getMe');
+    const j = await r.json();
+    res.json({ ok: !!j.ok, username: j.ok ? j.result.username : null, error: j.ok ? null : (j.description || 'unknown') });
+  } catch (e) {
+    res.json({ ok: false, username: null, error: String(e && e.message || e) });
+  }
+});
 
 // ---- helpers ----
 async function getSettings() {
