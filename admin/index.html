@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -23,10 +23,12 @@
     <nav class="tabs">
       <button class="active" data-tab="dashboard" onclick="showTab('dashboard')"><span class="ic">📊</span>ড্যাশবোর্ড</button>
       <button data-tab="users" onclick="showTab('users')"><span class="ic">👥</span>ইউজার</button>
+      <button data-tab="referral" onclick="showTab('referral')"><span class="ic">🎁</span>রেফারেল</button>
+      <button data-tab="tasks" onclick="showTab('tasks')"><span class="ic">📋</span>টাস্ক</button>
       <button data-tab="withdraw" onclick="showTab('withdraw')"><span class="ic">💸</span>উইথড্র</button>
       <button data-tab="history" onclick="showTab('history')"><span class="ic">📜</span>হিস্টোরি</button>
       <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>সেটিংস</button>
-      <button data-tab="notices" onclick="showTab('notices')"><span class="ic">📢</span>নোটিস ও টাস্ক</button>
+      <button data-tab="notices" onclick="showTab('notices')"><span class="ic">📢</span>নোটিস</button>
     </nav>
     <div class="theme-box">
       <p>🎨 থিম</p>
@@ -129,23 +131,63 @@
       <div class="row-list" id="histBody"></div>
     </section>
 
+    <section id="tab-referral">
+      <div class="grid">
+        <div class="stat"><div class="ic-tile">👥</div><b id="refStatTotal">0</b><span>মোট রেফারেল · Total referrals</span></div>
+        <div class="stat hero"><div class="ic-tile">🎁</div><b id="refStatEarned">৳0</b><span>রেফারেল কমিশন মোট · Commission paid</span></div>
+      </div>
+      <div class="card">
+        <h3>🎁 রেফারেল সেটিংস</h3>
+        <div class="card-sub">রেফার করা ইউজার নির্দিষ্ট অ্যাড দেখার পর থেকে রেফারার কমিশন পাবে।</div>
+        <div class="form-grid">
+          <div><label>রেফারেল কমিশন %</label><input id="sRefPct" type="number" value="5"></div>
+          <div><label>রেফারেল যাচাই — সর্বনিম্ন অ্যাড</label><input id="sRefAds" type="number" value="100"></div>
+        </div>
+        <button class="btn" style="margin-top:14px" onclick="saveSettings('referralMsg')">💾 রেফারেল সেটিংস সেভ করুন</button>
+        <div class="msg" id="referralMsg"></div>
+      </div>
+    </section>
+
+    <section id="tab-tasks">
+      <div class="card">
+        <h3>📋 টাস্ক যোগ করুন</h3>
+        <div class="card-sub">নতুন Telegram চ্যানেল জয়েন বা ওয়েব ভিজিট টাস্ক।</div>
+        <div class="form-grid">
+          <div><label>ধরন</label><select id="taskKind"><option value="tg_channel">Telegram চ্যানেল জয়েন</option><option value="web_visit">ওয়েব ভিজিট</option></select></div>
+          <div><label>রিওয়ার্ড (৳)</label><input id="taskReward" type="number" step="0.01" value="1.00"></div>
+          <div><label>ভিজিট টাইমার (সেকেন্ড, ওয়েব ভিজিটের জন্য)</label><input id="taskSeconds" type="number" min="5" value="60"></div>
+        </div>
+        <label>টাইটেল</label><input id="taskTitle" placeholder="Join Telegram Channel">
+        <label>চ্যানেল / URL</label><input id="taskTarget" placeholder="@ProfitWayBDBot বা https://…">
+        <button class="btn" onclick="addTask()">➕ টাস্ক যোগ করুন</button>
+        <div class="msg" id="taskMsg"></div>
+        <button class="btn ghost" onclick="runRevokeCheck()">🔍 চ্যানেল লিভ চেক</button>
+        <div class="card-sub">যারা চ্যানেল জয়েন করে রিওয়ার্ড নিয়ে পরে লিভ নিয়েছে, তাদের রিওয়ার্ড কেটে নেবে। (Best-effort: শুধু এই বাটন চাপলেই চেক হয়।)</div>
+        <div class="msg" id="revokeMsg"></div>
+        <div class="sec-label">📺 মূল চ্যানেল</div>
+        <label>চ্যানেল ইউজারনেম</label><input id="sChannel" value="@ProfitWayBDBot">
+        <button class="btn ghost" onclick="saveSettings('taskSettingsMsg')">💾 চ্যানেল সেভ করুন</button>
+        <div class="msg" id="taskSettingsMsg"></div>
+        <div class="sec-label">বর্তমান টাস্ক <span class="muted" id="taskCount">—</span></div>
+        <div class="row-list" id="taskBody"></div>
+      </div>
+    </section>
+
     <section id="tab-settings">
       <div class="card">
-        <h3>💰 অ্যাড ও রিওয়ার্ড সেটিংস</h3>
-        <div class="card-sub">Ad &amp; reward settings — পরিবর্তন করলে সার্ভারে সেভ হবে (লাইভ মোডে)।</div>
+        <h3>⚙️ গ্লোবাল সেটিংস</h3>
+        <div class="card-sub">শুধু গ্লোবাল সেটিংস — রেফারেল ও টাস্কের সেটিংস তাদের নিজের সেকশনে আছে।</div>
+        <div class="sec-label">💰 অ্যাড ও রিওয়ার্ড</div>
         <div class="form-grid">
           <div><label>প্রতি অ্যাডে রিওয়ার্ড (৳)</label><input id="sReward" type="number" step="0.01" value="0.06"></div>
           <div><label>ঘণ্টায় সর্বোচ্চ অ্যাড</label><input id="sHour" type="number" value="50"></div>
           <div><label>দিনে সর্বোচ্চ অ্যাড</label><input id="sDay" type="number" value="200"></div>
           <div><label>সর্বনিম্ন উইথড্র (৳)</label><input id="sMinWd" type="number" value="100"></div>
-          <div><label>রেফারেল কমিশন % (১০০ অ্যাডের পর)</label><input id="sRefPct" type="number" value="5"></div>
-          <div><label>রেফারেল যাচাই — সর্বনিম্ন অ্যাড</label><input id="sRefAds" type="number" value="100"></div>
           <div><label>অ্যাডের মাঝে বিরতি (সেকেন্ড)</label><input id="sCooldown" type="number" value="1"></div>
           <div><label>চেক-ইন রিওয়ার্ড (৭ দিন, কমা দিয়ে)</label><input id="sCheckinRewards" value="0.5,0.5,0.5,1,1,1.5,2"></div>
           <div><label>উইথড্র ফি %</label><input id="sWdFee" type="number" step="0.1" value="0"></div>
           <div><label>উইথড্র প্রিসেট (কমা দিয়ে)</label><input id="sWdPresets" value="100,200,500"></div>
           <div><label>সাপোর্ট ইউজারনেম</label><input id="sSupport" value="@ProfitWayBD_Bot"></div>
-          <div><label>চ্যানেল ইউজারনেম</label><input id="sChannel" value="@ProfitWayBDBot"></div>
         </div>
         <label class="check"><input type="checkbox" id="sGigapub" checked><span><b>Gigapub চালু</b><span>Gigapub ads enabled — বন্ধ করলে অ্যাড দেখানো বন্ধ হবে।</span></span></label>
 
@@ -202,24 +244,6 @@
         <button class="btn" onclick="saveNotice()">💾 নোটিস সেভ করুন</button>
         <div class="msg" id="noticeMsg"></div>
       </div>
-      <div class="card">
-        <h3>📋 টাস্ক যোগ করুন</h3>
-        <div class="card-sub">নতুন Telegram চ্যানেল জয়েন বা ওয়েব ভিজিট টাস্ক।</div>
-        <div class="form-grid">
-          <div><label>ধরন</label><select id="taskKind"><option value="tg_channel">Telegram চ্যানেল জয়েন</option><option value="web_visit">ওয়েব ভিজিট</option></select></div>
-          <div><label>রিওয়ার্ড (৳)</label><input id="taskReward" type="number" step="0.01" value="1.00"></div>
-          <div><label>ভিজিট টাইমার (সেকেন্ড, ওয়েব ভিজিটের জন্য)</label><input id="taskSeconds" type="number" min="5" value="60"></div>
-        </div>
-        <label>টাইটেল</label><input id="taskTitle" placeholder="Join Telegram Channel">
-        <label>চ্যানেল / URL</label><input id="taskTarget" placeholder="@ProfitWayBDBot বা https://…">
-        <button class="btn" onclick="addTask()">➕ টাস্ক যোগ করুন</button>
-        <div class="msg" id="taskMsg"></div>
-        <button class="btn ghost" onclick="runRevokeCheck()">🔍 চ্যানেল লিভ চেক</button>
-        <div class="card-sub">যারা চ্যানেল জয়েন করে রিওয়ার্ড নিয়ে পরে লিভ নিয়েছে, তাদের রিওয়ার্ড কেটে নেবে। (Best-effort: শুধু এই বাটন চাপলেই চেক হয়।)</div>
-        <div class="msg" id="revokeMsg"></div>
-        <div class="sec-label">বর্তমান টাস্ক <span class="muted" id="taskCount">—</span></div>
-        <div class="row-list" id="taskBody"></div>
-      </div>
     </section>
   </main>
 </div>
@@ -231,6 +255,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=14"></script>
+<script src="admin.js?v=15"></script>
 </body>
 </html>

@@ -191,8 +191,8 @@
       if (d.total_balance !== undefined) setStat('statRevenue', '৳' + Number(d.total_balance).toFixed(2));
       if (d.pending_amount !== undefined) setStat('statPendingAmt', '৳' + Number(d.pending_amount).toFixed(2));
       if (d.paid_amount !== undefined) setStat('statPaidAmt', '৳' + Number(d.paid_amount).toFixed(2));
-      setStat('statReferrals', d.total_referrals);
-      if (d.referral_earned !== undefined) setStat('statRefEarned', '৳' + Number(d.referral_earned).toFixed(2));
+      setStat('statReferrals', d.total_referrals); setStat('refStatTotal', d.total_referrals);
+      if (d.referral_earned !== undefined) setStat('statRefEarned', '৳' + Number(d.referral_earned).toFixed(2)); setStat('refStatEarned', '৳' + Number(d.referral_earned).toFixed(2));
       if (d.by_country) {
         document.getElementById('countryTable').innerHTML =
           Object.keys(d.by_country).sort(function (a, b) { return d.by_country[b].users - d.by_country[a].users; }).map(function (c) {
@@ -443,9 +443,9 @@
         (t.id ? '<button type="button" class="chip" onclick="editTask(' + t.id + ')">✏️ এডিট</button> <button type="button" class="chip" onclick="deleteTask(' + t.id + ')">🗑 মুছুন</button>' : '') + '</div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
   }
-  window.saveSettings = function () {
-    if (!API_BASE) { msg('settingsMsg', 'Demo mode: settings saved locally only. Connect the server to save to Supabase.'); return; }
-    if (!live.authed) { msg('settingsMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন সেটিংস বদলাতে পারবে।'); return; }
+  window.saveSettings = function (msgId) { msgId = msgId || 'settingsMsg';
+    if (!API_BASE) { msg(msgId, 'Demo mode: settings saved locally only. Connect the server to save to Supabase.'); return; }
+    if (!live.authed) { msg(msgId, '🔐 লগইন করুন — শুধু অ্যাডমিন সেটিংস বদলাতে পারবে।'); return; }
     adminFetch('/admin/settings', {
       method: 'POST',
       body: JSON.stringify({
@@ -484,11 +484,11 @@
       })
     }).then(function (d) {
         if (d && d._migration_needed && d._migration_needed.length) {
-          msg('settingsMsg', '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু নতুন টাকার ফিল্ডগুলোর জন্য Supabase-এ migration_amounts.sql চালাতে হবে।');
+          msg(msgId, '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু নতুন টাকার ফিল্ডগুলোর জন্য Supabase-এ migration_amounts.sql চালাতে হবে।');
           toast('⚠️ Migration দরকার — নতুন ফিল্ড সেভ হয়নি', false);
-        } else { msg('settingsMsg', '✅ Settings saved to server.'); toast('✅ সেটিংস সেভ হয়েছে'); }
+        } else { msg(msgId, '✅ Settings saved to server.'); toast('✅ সেটিংস সেভ হয়েছে'); }
       })
-      .catch(function () { msg('settingsMsg', 'Save failed — server unreachable.'); });
+      .catch(function () { msg(msgId, 'Save failed — server unreachable.'); });
   };
   window.saveNotice = function () {
     if (!API_BASE) { msg('noticeMsg', 'Demo mode: notice saved locally only. Connect the server to publish it.'); return; }
