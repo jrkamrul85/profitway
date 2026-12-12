@@ -918,9 +918,9 @@ app.post('/offerwall-reward', async (req, res) => {
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
   if (!settings.offerwall_enabled) return res.status(400).json({ credited: false, error: 'offerwall disabled' });
-  if (!settings.offerwall_unit_verified) {
-    return res.status(403).json({ credited: false, error: 'offerwall_unit_not_verified' });
-  }
+  // Unit not yet verified: still RECORD the claim as pending (manual
+  // approval protects payout); never auto-credit until verified.
+  const unitVerified = !!settings.offerwall_unit_verified;
   const raw = Number(amount);
   if (!isFinite(raw) || raw <= 0) return res.status(400).json({ credited: false, error: 'invalid amount' });
   const user = await getOrCreateUser(telegram_id, null, req);
@@ -940,7 +940,7 @@ app.post('/offerwall-reward', async (req, res) => {
   if (credit <= 0) return res.status(400).json({ credited: false, error: 'invalid amount' });
   // Manual approval (admin OfferWall section): record as pending, credit
   // only when the admin approves. Rows are never deleted.
-  const manual = settings.offerwall_manual_approval !== false;
+  const manual = settings.offerwall_manual_approval !== false || !unitVerified;
   const rowStatus = manual ? 'pending' : 'credited';
   const description = String((req.body || {}).description || '').slice(0, 200) || null;
   let ins = await supabase.from('offerwall_rewards').insert({

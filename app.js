@@ -694,7 +694,7 @@
   }
   function owConfigured() {
     return !!(CFG.offerwallEnabled && CFG.offerwallProjectId &&
-      CFG.offerwallProjectId.indexOf('YOUR_') !== 0 && CFG.offerwallUnitVerified);
+      CFG.offerwallProjectId.indexOf('YOUR_') !== 0); // unit verification gates credit, not opening offers
   }
   window.maybeShowOfferwall = function () {
     if (!owConfigured()) { owEmpty('OfferWall শীঘ্রই চালু হচ্ছে। চালু হলে এখানেই অফারের তালিকা দেখতে পাবেন।'); return; }
