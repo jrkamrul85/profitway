@@ -1154,3 +1154,10 @@ nav.bottom { padding: 8px 6px 12px; }
 /* Smoothness: skip off-screen card rendering, GPU-friendly taps */
 .card,.row-item,.task-card{content-visibility:auto;contain-intrinsic-size:auto 72px}
 button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* ---- BD/VPN gate: big prominent card (foreign-only, VPN allowed) ---- */
+.vpn-gate-card { background: linear-gradient(135deg, #fff7e0, #ffe3b3); border: 2px solid #f59e0b; border-radius: 20px; padding: 20px 18px; margin-bottom: 14px; text-align: center; box-shadow: 0 10px 26px rgba(245,158,11,.28); }
+.vpn-gate-ic { font-size: 46px; line-height: 1.1; }
+.vpn-gate-title { font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-size: 26px; font-weight: 800; color: #92400e; margin: 6px 0 4px; }
+.vpn-gate-card p { font-size: 14.5px; line-height: 1.65; color: #451a03; margin: 0 0 6px; }
+.vpn-gate-card small { display: block; font-size: 12.5px; color: #92600f; line-height: 1.5; }

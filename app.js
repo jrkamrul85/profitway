@@ -121,7 +121,7 @@
     var top = document.querySelector('header.top');
     if (top) top.style.display = (name === 'home') ? '' : 'none';
     var hn = document.getElementById('homeNotice');
-    if (hn) hn.style.display = (name === 'home') ? '' : 'none';
+    if (hn) hn.style.display = (name === 'home' && state.allowed !== false) ? '' : 'none';
     document.querySelectorAll('nav.bottom button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-screen') === name);
     });
@@ -306,8 +306,18 @@
 
   // ---- country gate: foreign-only while bd_allowed is OFF (admin toggle) ----
   // The server decides; the client only shows the message. VPN is allowed.
+  function renderVpnGate() {
+    var blocked = state.allowed === false;
+    ['vpnGateHome', 'vpnGateTasks'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = blocked ? '' : 'none';
+    });
+    var hn = document.getElementById('homeNotice');
+    if (hn && currentScreen === 'home') hn.style.display = blocked ? 'none' : '';
+  }
   function gateMessage() {
-    return '❌ This app is currently available for users outside Bangladesh. VPN use is allowed.';
+    state.allowed = false; renderVpnGate();
+    return '🛡️ VPN চালু করুন — এই অ্যাপটি বাংলাদেশের বাইরের ইউজারদের জন্য। VPN ব্যবহার অনুমোদিত। (Please turn on a VPN — VPN use is allowed.)';
   }
   // Hide completed task cards everywhere (Earn hub + Tasks screen).
   function isTaskCompleted(task) {
@@ -488,8 +498,7 @@
         }
       }).catch(function () {});
       if (b.allowed === false) {
-        var n = document.getElementById('homeNotice');
-        if (n) n.textContent = gateMessage();
+        renderVpnGate();
       } else {
         // Admin notice sync (BD-gate message above keeps priority).
         fetch(CFG.apiBase + '/notices/latest').then(function (r) { return r.json(); }).then(function (j) {

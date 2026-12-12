@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=31">
+    <link rel="stylesheet" href="styles.css?v=32">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=31"></script>
+    <script src="config.js?v=32"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -50,6 +50,13 @@
         <div class="notice" id="homeNotice" role="status">📢 স্বাগতম! প্রতিদিন ২০০টি অ্যাড দেখে আয় করুন — প্রতি অ্যাড ৳0.05–৳0.08।</div>
 
         <section class="screen active" id="screen-home">
+            <div class="vpn-gate-card" id="vpnGateHome" role="alert" style="display:none">
+                <div class="vpn-gate-ic">🛡️</div>
+                <div class="vpn-gate-title">VPN চালু করুন</div>
+                <p>এই অ্যাপটি <b>বাংলাদেশের বাইরের</b> ইউজারদের জন্য। বাংলাদেশ থেকে কাজ করতে VPN চালু করে অন্য দেশের সার্ভার সিলেক্ট করুন — <b>VPN ব্যবহার সম্পূর্ণ অনুমোদিত</b>, কোনো সমস্যা নেই।</p>
+                <small>Please turn on a VPN (any country except Bangladesh) — VPN use is allowed.</small>
+            </div>
+
             <div class="balance-card">
                 <div class="label">মোট ব্যালেন্স</div>
                 <div class="balance-amount">৳<span id="balance">0.00</span></div>
@@ -225,6 +232,14 @@
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
                 <div><div class="page-title">টাস্ক</div><small class="page-sub">জয়েন ও ভিজিট করে আয় করুন</small></div>
             </div>
+
+            <div class="vpn-gate-card" id="vpnGateTasks" role="alert" style="display:none">
+                <div class="vpn-gate-ic">🛡️</div>
+                <div class="vpn-gate-title">VPN চালু করুন</div>
+                <p>এই অ্যাপটি <b>বাংলাদেশের বাইরের</b> ইউজারদের জন্য। বাংলাদেশ থেকে কাজ করতে VPN চালু করে অন্য দেশের সার্ভার সিলেক্ট করুন — <b>VPN ব্যবহার সম্পূর্ণ অনুমোদিত</b>, কোনো সমস্যা নেই।</p>
+                <small>Please turn on a VPN (any country except Bangladesh) — VPN use is allowed.</small>
+            </div>
+
 
             <div class="task-card" data-task-kind="tg_channel" data-fallback-task="1">
                 <div class="th">
@@ -508,6 +523,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=31"></script>
+    <script src="app.js?v=32"></script>
 </body>
 </html>
