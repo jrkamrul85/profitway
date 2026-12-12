@@ -239,7 +239,13 @@ function missionDefs(settings) {
   ];
 }
 
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({
+  ok: true, app: 'ProfitWay', time: new Date().toISOString(),
+  // Safe diagnostics only — never the secret values themselves.
+  bot_token_format_ok: /^\d+:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN || ''),
+  bot_id_matches: (BOT_TOKEN || '').split(':')[0] === '9134686155',
+  supabase_key_set: !!(process.env.SUPABASE_SERVICE_KEY && process.env.SUPABASE_SERVICE_KEY !== 'PASTE_SERVICE_KEY_HERE')
+}));
 
 // ---- helpers ----
 async function getSettings() {
