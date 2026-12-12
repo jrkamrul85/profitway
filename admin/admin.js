@@ -364,7 +364,8 @@
       return '<div class="row-item"><div class="row-ic">' + icon + '</div>' +
         '<div class="row-body"><div class="row-title">' + esc(t.title) + '</div>' +
         '<div class="row-sub">' + kind + '</div></div>' +
-        '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div></div>';
+        '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div>' +
+        (t.id ? '<button type="button" class="chip" onclick="deleteTask(' + t.id + ')">🗑 মুছুন</button>' : '') + '</div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
   }
   window.saveSettings = function () {
@@ -425,6 +426,13 @@
     adminFetch('/admin/tasks', { method: 'POST', body: JSON.stringify(t) })
       .then(function () { loadLiveTasks(); msg('taskMsg', '✅ Task saved to server.'); })
       .catch(function () { msg('taskMsg', 'Save failed — server unreachable.'); });
+  };
+  window.deleteTask = function (id) {
+    if (!live.authed) { msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক মুছতে পারবে।'); return; }
+    if (!confirm('এই টাস্কটা মুছে ফেলবেন? ইউজারদের কমপ্লিশন রেকর্ডও মুছে যাবে।')) return;
+    adminFetch('/admin/tasks/' + id + '/delete', { method: 'POST', body: '{}' })
+      .then(function () { loadLiveTasks(); msg('taskMsg', '🗑 টাস্ক মুছে ফেলা হয়েছে।'); })
+      .catch(function () { msg('taskMsg', 'Delete failed — server unreachable.'); });
   };
   // ---- Channel leave check (admin) ----
   // Best-effort: re-checks every completed channel task; if the user left,

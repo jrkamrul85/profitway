@@ -951,6 +951,17 @@ app.post('/admin/tasks', async (req, res) => {
   if (ins.error) return res.status(500).json({ error: ins.error.message });
   return res.json({ ok: true, task: ins.data });
 });
+// Admin delete task (POST to avoid CORS DELETE preflight issues).
+// task_completions rows cascade-delete via FK.
+app.post('/admin/tasks/:id/delete', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: 'valid task id required' });
+  const del = await supabase.from('tasks').delete().eq('id', id).select().single();
+  if (del.error) return res.status(500).json({ error: del.error.message });
+  return res.json({ ok: true, deleted: del.data });
+});
 app.post('/admin/withdrawals/:id/decide', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
