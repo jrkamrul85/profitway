@@ -14,7 +14,8 @@ window.PROFITWAY_CONFIG = {
   // Leave '' to run in local/demo mode (data stored in this device only).
   apiBase: 'https://profitway-server.onrender.com',
   supportUsername: '@ProfitWayBD_Bot',
-  channelUsername: '@ProfitWayBD',
+  channelUsername: '@ProfitWayBDBot',
+  webVisitUrl: 'https://jrkamrul85.github.io/profitway/', // placeholder until admin sets tasks.url
   // Defaults — the server / admin settings override these when connected.
   rewardPerAd: 0.06,      // ৳0.05–৳0.08, default ৳0.06
   hourlyLimit: 50,

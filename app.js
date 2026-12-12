@@ -302,6 +302,15 @@
   function gateMessage() {
     return '❌ This app is for users outside Bangladesh right now (admin setting: BD off). VPN use is allowed.';
   }
+  // Hide completed task cards everywhere (Earn hub + Tasks screen).
+  function applyTaskVisibility() {
+    document.querySelectorAll('[data-task-kind="tg_channel"]').forEach(function (el) {
+      el.style.display = state.tgTaskDone ? 'none' : '';
+    });
+    document.querySelectorAll('[data-task-kind="web_visit"]').forEach(function (el) {
+      el.style.display = state.webTaskDone ? 'none' : '';
+    });
+  }
   // Fetch profile (level + gate status) once when connected.
   function loadMe() {
     if (!CFG.apiBase) return;
@@ -326,9 +335,24 @@
           save(); render();
         }
       }).catch(function () {});
+      // Completed tasks disappear forever — server is the source of truth.
+      apiPost('/tasks/status', {}).then(function (t) {
+        var done = (t.body && t.body.completed) || [];
+        if (done.indexOf('tg_channel') >= 0) state.tgTaskDone = true;
+        if (done.indexOf('web_visit') >= 0) state.webTaskDone = true;
+        save(); applyTaskVisibility();
+      }).catch(function () { applyTaskVisibility(); });
       if (b.allowed === false) {
         var n = document.getElementById('homeNotice');
         if (n) n.textContent = gateMessage();
+      } else {
+        // Admin notice sync (BD-gate message above keeps priority).
+        fetch(CFG.apiBase + '/notices/latest').then(function (r) { return r.json(); }).then(function (j) {
+          if (j && j.notice && (j.notice.title || j.notice.body)) {
+            var hn = document.getElementById('homeNotice');
+            if (hn) hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — ');
+          }
+        }).catch(function () {});
       }
     }).catch(function () { /* stay in demo state */ });
   }
@@ -617,7 +641,7 @@
   // ---- TG channel join verify (server-side getChatMember) ----
   var joinBtn = document.getElementById('joinChannelBtn');
   if (joinBtn) joinBtn.addEventListener('click', function () {
-    var url = 'https://t.me/' + (CFG.channelUsername || '@ProfitWayBD').replace('@', '');
+    var url = 'https://t.me/' + (CFG.channelUsername || '@ProfitWayBDBot').replace('@', '');
     if (tg) { try { tg.openTelegramLink(url); return; } catch (e) { /* fall through */ } }
     window.open(url, '_blank');
   });
@@ -642,12 +666,12 @@
         if (typeof j.balance === 'number') state.balance = j.balance;
         addTodayEarned(j.reward || 1);
         pushHistory('Channel join task', j.reward || 1, 'Credited');
-        save(); render();
+        save(); render(); applyTaskVisibility();
         showMsg('tgMsg', '✅ Verified — you joined the channel! ৳' + (j.reward || 1).toFixed(2) + ' credited.', true);
       } else if (j.duplicate) {
         state.tgTaskDone = true;
         if (typeof j.balance === 'number') state.balance = j.balance;
-        save(); render();
+        save(); render(); applyTaskVisibility();
         showMsg('tgMsg', 'Already verified ✓', true);
       } else if (j.error === 'bd_not_allowed') {
         showMsg('tgMsg', gateMessage(), false);
@@ -659,25 +683,54 @@
     }).catch(function () { showMsg('tgMsg', '❌ Verification failed (server unreachable). No reward given.', false); });
   });
 
-  // ---- web visit (30s timer) ----
+  // ---- web visit: BACKEND timer (user decision 2026-12-12) ----
+  // Visit -> server records start -> site opens -> return after 30s ->
+  // Verify -> server checks elapsed and credits once. No local credit.
   var webBtn = document.getElementById('webVisitBtn');
   if (webBtn) webBtn.addEventListener('click', function () {
-    if (state.webTaskDone) { showMsg('webMsg', 'Already completed ✓', true); return; }
-    showMsg('webMsg', '⏱ ভিজিট চলছে… ৩০ সেকেন্ড থাকুন।', true);
-    var left = 30;
-    var iv = setInterval(function () {
-      left--;
-      showMsg('webMsg', '⏱ ' + left + 's remaining…', true);
-      if (left <= 0) {
-        clearInterval(iv);
-        state.webTaskDone = true;
-        // Approved design rate: ৳0.30 per web visit (was ৳0.50).
-        addBalance(0.3);
-        pushHistory('Web visit task', 0.3, 'Credited');
-        save(); render();
-        showMsg('webMsg', '✅ Web visit completed! ৳0.30 credited.', true);
+    if (state.webTaskDone) { applyTaskVisibility(); return; }
+    if (!CFG.apiBase) { showMsg('webMsg', '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
+    showMsg('webMsg', '⏱ শুরু হচ্ছে…', true);
+    apiPost('/web-visit/start', {}).then(function (res) {
+      var j = res.body || {};
+      if (j.already_completed) {
+        state.webTaskDone = true; save(); applyTaskVisibility(); return;
       }
-    }, 1000);
+      if (j.error === 'bd_not_allowed') { showMsg('webMsg', gateMessage(), false); return; }
+      if (!j.started) { showMsg('webMsg', '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
+      var url = j.url || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
+      showMsg('webMsg', '⏱ সাইটে ৩০ সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
+      if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
+      window.open(url, '_blank');
+    }).catch(function () { showMsg('webMsg', '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
+  });
+  var webVerifyBtn = document.getElementById('webVerifyBtn');
+  if (webVerifyBtn) webVerifyBtn.addEventListener('click', function () {
+    if (state.webTaskDone) { applyTaskVisibility(); return; }
+    if (!CFG.apiBase) { showMsg('webMsg', '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
+    showMsg('webMsg', 'সার্ভারে যাচাই হচ্ছে…', true);
+    apiPost('/web-visit/verify', {}).then(function (res) {
+      var j = res.body || {};
+      if (j.credited) {
+        state.webTaskDone = true;
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        addTodayEarned(j.reward || 0.3);
+        pushHistory('Web visit task', j.reward || 0.3, 'Credited');
+        save(); render(); applyTaskVisibility();
+      } else if (j.duplicate) {
+        state.webTaskDone = true;
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        save(); render(); applyTaskVisibility();
+      } else if (j.error === 'too_early') {
+        showMsg('webMsg', '⏱ আরও ' + (j.remaining_seconds || 0) + ' সেকেন্ড সাইটে থাকুন, তারপর Verify চাপুন।', false);
+      } else if (j.error === 'not_started') {
+        showMsg('webMsg', 'আগে "ভিজিট করুন" চাপুন।', false);
+      } else if (j.error === 'bd_not_allowed') {
+        showMsg('webMsg', gateMessage(), false);
+      } else {
+        showMsg('webMsg', '❌ যাচাই হয়নি। আবার চেষ্টা করুন।', false);
+      }
+    }).catch(function () { showMsg('webMsg', '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
   });
 
   // ---- refer copy ----
@@ -777,9 +830,10 @@
   var support = document.getElementById('supportLine');
   if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
   var chName = document.getElementById('channelName');
-  if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBD';
+  if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBDBot';
   applyTheme();
   render();
+  applyTaskVisibility(); // hide locally-known completed tasks immediately
   loadMe(); // connected mode: fetch level + country-gate status from server
   maybeShowOfferwall();
 })();

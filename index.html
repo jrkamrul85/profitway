@@ -7,9 +7,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=20">
+    <link rel="stylesheet" href="styles.css?v=21">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=20"></script>
+    <script src="config.js?v=21"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -150,7 +150,7 @@
                 <button type="button" class="go-btn" onclick="showScreen('checkin')">চেক-ইন করুন</button>
             </div>
 
-            <div class="task-card">
+            <div class="task-card" data-task-kind="tg_channel">
                 <div class="th">
                     <div class="ti">📣</div>
                     <div><b>TG টাস্ক</b><small>চ্যানেল/গ্রুপে জয়েন করুন</small></div>
@@ -159,7 +159,7 @@
                 <button type="button" class="go-btn" onclick="showScreen('tasks')">টাস্ক দেখুন</button>
             </div>
 
-            <div class="task-card">
+            <div class="task-card" data-task-kind="web_visit">
                 <div class="th">
                     <div class="ti">🌐</div>
                     <div><b>ওয়েব ভিজিট</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>
@@ -223,10 +223,10 @@
                 <div><div class="page-title">টাস্ক</div><small class="page-sub">জয়েন ও ভিজিট করে আয় করুন</small></div>
             </div>
 
-            <div class="task-card">
+            <div class="task-card" data-task-kind="tg_channel">
                 <div class="th">
                     <div class="ti">📣</div>
-                    <div><b>Telegram Channel Join</b><small><span id="channelName">@ProfitWayBD</span> · <span class="badge" id="tgTaskBadge">Not joined</span></small></div>
+                    <div><b>Telegram Channel Join</b><small><span id="channelName">@ProfitWayBDBot</span> · <span class="badge" id="tgTaskBadge">Not joined</span></small></div>
                     <div class="reward"><b>৳1.00</b><small>প্রতি জয়েন</small></div>
                 </div>
                 <button type="button" class="go-btn" id="joinChannelBtn">জয়েন করুন</button>
@@ -235,7 +235,7 @@
                 <p class="note" style="font-size:12.5px;margin-top:10px;">Verify সার্ভার থেকে Telegram Bot API <code>getChatMember</code> দিয়ে যাচাই হয়। বটকে চ্যানেলের অ্যাডমিন হতে হবে। জয়েন না করে Verify চাপলে সবসময় ব্যর্থ হবে, কোনো রিওয়ার্ড মিলবে না।</p>
             </div>
 
-            <div class="task-card">
+            <div class="task-card" data-task-kind="web_visit">
                 <div class="th">
                     <div class="ti">🌐</div>
                     <div><b>ওয়েব ভিজিট</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>
@@ -243,6 +243,7 @@
                 </div>
                 <p class="note" style="font-size:12.5px;">পার্টনার সাইট: TechBlog BD · Movie Nexas · Shop Deals BD</p>
                 <button type="button" class="go-btn" id="webVisitBtn">ভিজিট করুন</button>
+                <button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" id="webVerifyBtn">Verify করুন</button>
                 <div class="msg" id="webMsg"></div>
             </div>
 
@@ -502,6 +503,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=20"></script>
+    <script src="app.js?v=21"></script>
 </body>
 </html>

@@ -461,6 +461,107 @@ app.post('/task-revoke-check', async (req, res) => {
   return res.json({ ok: true, checked: (completions || []).length, revoked });
 });
 
+// ---- 1d. Completed tasks disappear forever (user decision 2026-12-12) ----
+// POST { telegram_id, initData } -> { completed: ['tg_channel','web_visit'] }
+// Only credited completions count; a 'started' web visit is not completed.
+app.post('/tasks/status', async (req, res) => {
+  const { telegram_id } = req.body || {};
+  if (!telegram_id) return res.status(400).json({ error: 'telegram_id required' });
+  const authErr = initDataError(req, telegram_id);
+  if (authErr) return res.status(authErr.status).json({ error: authErr.error });
+  const { data: comps } = await supabase.from('task_completions')
+    .select('task_id, status').eq('telegram_id', telegram_id).eq('status', 'credited');
+  const ids = [...new Set((comps || []).map(c => c.task_id))];
+  let kinds = [];
+  if (ids.length) {
+    const { data: tasks } = await supabase.from('tasks').select('id, kind').in('id', ids);
+    kinds = [...new Set((tasks || []).map(t => t.kind))];
+  }
+  return res.json({ completed: kinds });
+});
+
+// ---- 1e. Web visit with BACKEND timer (user decision 2026-12-12) ----
+// Start records a task_completions row status='started' (created_at = start
+// time, unique per user+task). Verify credits only if >=30s elapsed since
+// that server timestamp, then flips the row to 'credited' — once, forever.
+const WEB_VISIT_SECONDS = 30;
+const WEB_VISIT_REWARD = 0.30;
+const WEB_VISIT_DEFAULT_URL = 'https://jrkamrul85.github.io/profitway/';
+async function getOrProvisionWebTask() {
+  const found = await supabase.from('tasks').select('*').eq('kind', 'web_visit').eq('active', true).order('id', { ascending: true }).limit(1);
+  if (found.data && found.data.length) return found.data[0];
+  const created = await supabase.from('tasks').insert({
+    kind: 'web_visit', title: 'Web Visit', url: WEB_VISIT_DEFAULT_URL,
+    reward: WEB_VISIT_REWARD, active: true
+  }).select().single();
+  return created.error ? null : created.data;
+}
+app.post('/web-visit/start', async (req, res) => {
+  const { telegram_id } = req.body || {};
+  if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
+  const authErr = initDataError(req, telegram_id);
+  if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
+  const settings = await getSettings();
+  const user = await getOrCreateUser(telegram_id, null, req);
+  if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
+  if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  const task = await getOrProvisionWebTask();
+  if (!task) return res.status(500).json({ ok: false, error: 'task lookup failed' });
+  const url = task.url || WEB_VISIT_DEFAULT_URL;
+  const existing = await supabase.from('task_completions').select('*')
+    .eq('telegram_id', telegram_id).eq('task_id', task.id).single();
+  if (existing.data) {
+    if (existing.data.status === 'credited') return res.json({ ok: true, already_completed: true, url });
+    // Restart the backend timer on each fresh visit tap.
+    await supabase.from('task_completions')
+      .update({ created_at: new Date().toISOString() }).eq('id', existing.data.id);
+    return res.json({ ok: true, started: true, url, wait_seconds: WEB_VISIT_SECONDS });
+  }
+  const ins = await supabase.from('task_completions').insert({
+    telegram_id, task_id: task.id, reward: Number(task.reward || WEB_VISIT_REWARD), status: 'started'
+  });
+  if (ins.error && !isUniqueViolation(ins.error)) return res.status(500).json({ ok: false, error: ins.error.message });
+  return res.json({ ok: true, started: true, url, wait_seconds: WEB_VISIT_SECONDS });
+});
+app.post('/web-visit/verify', async (req, res) => {
+  const { telegram_id } = req.body || {};
+  if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
+  const authErr = initDataError(req, telegram_id);
+  if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
+  const settings = await getSettings();
+  const user = await getOrCreateUser(telegram_id, null, req);
+  if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
+  if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
+  if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  const task = await getOrProvisionWebTask();
+  if (!task) return res.status(500).json({ ok: false, error: 'task lookup failed' });
+  const { data: comp } = await supabase.from('task_completions').select('*')
+    .eq('telegram_id', telegram_id).eq('task_id', task.id).single();
+  if (!comp) return res.json({ ok: false, error: 'not_started' });
+  if (comp.status === 'credited') return res.json({ ok: true, credited: false, duplicate: true, balance: Number(user.balance || 0) });
+  const elapsed = Math.floor((Date.now() - new Date(comp.created_at).getTime()) / 1000);
+  if (elapsed < WEB_VISIT_SECONDS) {
+    return res.json({ ok: false, error: 'too_early', remaining_seconds: WEB_VISIT_SECONDS - elapsed });
+  }
+  // Flip started -> credited exactly once (status guard prevents double credit).
+  const upd = await supabase.from('task_completions')
+    .update({ status: 'credited' }).eq('id', comp.id).eq('status', 'started').select().single();
+  if (upd.error || !upd.data) return res.json({ ok: true, credited: false, duplicate: true, balance: Number(user.balance || 0) });
+  const reward = Number(task.reward || WEB_VISIT_REWARD);
+  const newBalance = Math.round((Number(user.balance || 0) + reward) * 100) / 100;
+  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+  return res.json({ ok: true, credited: true, reward, balance: newBalance });
+});
+
+// Public latest notice (no auth) — admin changes sync to the user app.
+app.get('/notices/latest', async (req, res) => {
+  const { data } = await supabase.from('notices').select('title, body, created_at')
+    .eq('active', true).order('created_at', { ascending: false }).limit(1);
+  const n = data && data.length ? data[0] : null;
+  return res.json({ notice: n ? { title: n.title || '', body: n.body || '' } : null });
+});
+
 // ---- 2. Ad reward (idempotent, limits enforced) ----
 // POST { telegram_id, reward_id, amount, initData } -> { credited, balance }
 // TEMP diagnostic for invalid-initData debugging: reports only field names
