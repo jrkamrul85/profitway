@@ -797,9 +797,14 @@
     if (tg) { try { tg.openTelegramLink(url); return; } catch (e) { /* fall through */ } }
     window.open(url, '_blank');
   }
-  function verifyTgTask(task, msgId) {
+  // TG join tasks have NO timer: join, come back, Verify — backend
+  // membership check completes in 1-2s; button shows a loading state.
+  function verifyTgTask(task, msgId, btn) {
     if (!CFG.apiBase) { showMsg(msgId, '⚠️ আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন।', false); return; }
-    showMsg(msgId, 'Checking membership on the server…', true);
+    var origText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ যাচাই হচ্ছে…'; }
+    function restoreBtn() { if (btn) { btn.disabled = false; btn.textContent = origText; } }
+    showMsg(msgId, '⏳ যাচাই হচ্ছে…', true);
     var body = task
       ? { task_id: task.id, channel: task.channel_username || CFG.channelUsername }
       : { channel: CFG.channelUsername };
@@ -818,11 +823,13 @@
         showMsg(msgId, 'Already verified ✓', true);
         markTaskCompleted(j.task_id || (task && task.id), 'tg_channel');
       } else if (j.error === 'bd_not_allowed') {
+        restoreBtn();
         showMsg(msgId, gateMessage(), false);
       } else {
-        showMsg(msgId, '❌ Not joined yet. Please join the channel first, then tap Verify.' + (j.status ? ' (' + j.status + ')' : ''), false);
+        restoreBtn();
+        showMsg(msgId, '❌ এখনো জয়েন হয়নি। আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন।', false);
       }
-    }).catch(function () { showMsg(msgId, '❌ Verification failed (server unreachable). No reward given.', false); });
+    }).catch(function () { restoreBtn(); showMsg(msgId, '❌ যাচাই হয়নি (সার্ভারে পৌঁছানো যায়নি)। আবার চেষ্টা করুন।', false); });
   }
   // Small floating countdown pill inside the app (user 2026-12-12):
   // Visit opens the task link DIRECTLY (ad impression must count there,
@@ -922,7 +929,7 @@
     var msgId = 'dynMsg-' + task.id;
     var action = btn.getAttribute('data-task-action');
     if (action === 'join') openChannel(task.channel_username);
-    else if (action === 'verify-tg') verifyTgTask(task, msgId);
+    else if (action === 'verify-tg') verifyTgTask(task, msgId, btn);
     else if (action === 'visit') startWebTask(task, msgId);
     else if (action === 'verify-web') verifyWebTask(task, msgId);
   });
@@ -931,7 +938,7 @@
   var joinBtn = document.getElementById('joinChannelBtn');
   if (joinBtn) joinBtn.addEventListener('click', function () { openChannel(CFG.channelUsername); });
   var verifyBtn = document.getElementById('verifyChannelBtn');
-  if (verifyBtn) verifyBtn.addEventListener('click', function () { verifyTgTask(null, 'tgMsg'); });
+  if (verifyBtn) verifyBtn.addEventListener('click', function () { verifyTgTask(null, 'tgMsg', verifyBtn); });
 
   // ---- web visit: BACKEND timer (user decision 2026-12-12) ----
   // Visit -> server records start -> site opens -> return after 30s ->
