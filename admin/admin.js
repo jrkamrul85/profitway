@@ -63,6 +63,8 @@
     if (h && titles[name]) h.textContent = titles[name];
     var crumb = document.getElementById('pageCrumb');
     if (crumb && titles[name]) crumb.textContent = 'ProfitWay Admin / ' + titles[name];
+    // Instant switch from cached data; refresh in background if stale.
+    if (live.authed && Date.now() - lastLiveLoad > 30000) loadLiveAll();
   };
   window.adminLogout = function () {
     clearSession();
@@ -269,7 +271,8 @@
       toast(sessionRestored ? '✅ স্বাগতম — সেশন থেকে লগইন হয়েছে' : '✅ অ্যাডমিন লগইন হয়েছে');
     }).catch(function () { setSkeleton(false); /* 403 -> showAdminDenied already ran */ });
   }
-  function loadLiveAll() {
+  var lastLiveLoad = 0;
+  function loadLiveAll() { lastLiveLoad = Date.now();
     loadLiveUsers(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings();
   }
   function loadLiveUsers() {

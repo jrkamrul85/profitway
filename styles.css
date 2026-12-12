@@ -360,12 +360,12 @@ input:focus, select:focus {
 
 .screen.active {
   display: block;
-  animation: screenIn .25s ease;
+  animation: screenIn .18s cubic-bezier(.2,.8,.25,1); will-change: transform, opacity;
 }
 
 @keyframes screenIn {
-  from { transform: translateX(24px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
+  from { transform: translate3d(16px,0,0); opacity: 0; }
+  to { transform: translate3d(0,0,0); opacity: 1; }
 }
 
 /* ---- per-screen header bar (each screen feels like its own page) ---- */
@@ -1150,3 +1150,7 @@ nav.bottom { padding: 8px 6px 12px; }
 /* ---- web visit countdown pill (small popup inside app) ---- */
 .web-timer-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: 86px; z-index: 999; background: rgba(13,27,42,.92); color: #fff; font-size: 13.5px; font-weight: 700; padding: 9px 18px; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.28); white-space: nowrap; pointer-events: none; }
 .web-timer-pill.done { background: #16a34a; }
+
+/* Smoothness: skip off-screen card rendering, GPU-friendly taps */
+.card,.row-item,.task-card{content-visibility:auto;contain-intrinsic-size:auto 72px}
+button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
