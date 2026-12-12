@@ -7,9 +7,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=21">
+    <link rel="stylesheet" href="styles.css?v=22">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=21"></script>
+    <script src="config.js?v=22"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -223,7 +223,7 @@
                 <div><div class="page-title">টাস্ক</div><small class="page-sub">জয়েন ও ভিজিট করে আয় করুন</small></div>
             </div>
 
-            <div class="task-card" data-task-kind="tg_channel">
+            <div class="task-card" data-task-kind="tg_channel" data-fallback-task="1">
                 <div class="th">
                     <div class="ti">📣</div>
                     <div><b>Telegram Channel Join</b><small><span id="channelName">@ProfitWayBDBot</span> · <span class="badge" id="tgTaskBadge">Not joined</span></small></div>
@@ -235,7 +235,7 @@
                 <p class="note" style="font-size:12.5px;margin-top:10px;">Verify সার্ভার থেকে Telegram Bot API <code>getChatMember</code> দিয়ে যাচাই হয়। বটকে চ্যানেলের অ্যাডমিন হতে হবে। জয়েন না করে Verify চাপলে সবসময় ব্যর্থ হবে, কোনো রিওয়ার্ড মিলবে না।</p>
             </div>
 
-            <div class="task-card" data-task-kind="web_visit">
+            <div class="task-card" data-task-kind="web_visit" data-fallback-task="1">
                 <div class="th">
                     <div class="ti">🌐</div>
                     <div><b>ওয়েব ভিজিট</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>
@@ -246,6 +246,8 @@
                 <button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" id="webVerifyBtn">Verify করুন</button>
                 <div class="msg" id="webMsg"></div>
             </div>
+
+            <div id="dynamicTasks"></div>
 
             <div class="task-card" id="offerwallCard" style="display:none">
                 <div class="th">
@@ -503,6 +505,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=21"></script>
+    <script src="app.js?v=22"></script>
 </body>
 </html>

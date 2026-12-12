@@ -361,11 +361,24 @@ app.post('/verify-channel', async (req, res) => {
 //  4. credits the task reward to the user's balance.
 // A user who only sent a join request fails step 1 (status "left").
 app.post('/task-complete', async (req, res) => {
-  const { telegram_id, channel } = req.body || {};
+  const { telegram_id, channel, task_id } = req.body || {};
   if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
-  const chatId = CHANNEL_ID || channel;
+  // Admin-added task: verify against THAT task's channel, not the default.
+  let requestedTask = null;
+  if (task_id) {
+    const foundTask = await supabase.from('tasks').select('*')
+      .eq('id', Number(task_id)).eq('kind', 'tg_channel').eq('active', true).single();
+    if (!foundTask.data) return res.status(404).json({ ok: false, error: 'task not found' });
+    requestedTask = foundTask.data;
+  }
+  const taskChannel = requestedTask
+    ? (requestedTask.channel_id || (requestedTask.channel_username
+        ? (String(requestedTask.channel_username).startsWith('@') ? requestedTask.channel_username : '@' + requestedTask.channel_username)
+        : null))
+    : null;
+  const chatId = taskChannel || CHANNEL_ID || channel;
   if (!chatId) return res.status(500).json({ ok: false, error: 'channel not configured' });
   const m = await tgGetChatMember(chatId, telegram_id);
   if (!m.ok) return res.json({ ok: false, joined: false, status: 'error', detail: m.detail });
@@ -377,8 +390,8 @@ app.post('/task-complete', async (req, res) => {
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
   // Find the active tg_channel task for this channel; auto-provision the
   // canonical one (৳1.00) if the admin has not created it yet.
-  let task = null;
-  const found = await supabase.from('tasks').select('*').eq('kind', 'tg_channel').eq('active', true).order('id', { ascending: true }).limit(10);
+  let task = requestedTask;
+  const found = task ? { data: [] } : await supabase.from('tasks').select('*').eq('kind', 'tg_channel').eq('active', true).order('id', { ascending: true }).limit(10);
   for (const t of found.data || []) {
     if (String(t.channel_id || '') === String(chatId) || (t.channel_username && channel && String(t.channel_username).replace('@', '') === String(channel).replace('@', ''))) { task = t; break; }
   }
@@ -396,12 +409,12 @@ app.post('/task-complete', async (req, res) => {
     telegram_id, task_id: task.id, reward: Number(task.reward || 1.00), status: 'credited'
   }).select().single();
   if (ins.error) {
-    if (isUniqueViolation(ins.error)) return res.json({ ok: true, credited: false, duplicate: true, joined: true, status: m.status, balance: Number(user.balance || 0) });
+    if (isUniqueViolation(ins.error)) return res.json({ ok: true, credited: false, duplicate: true, task_id: task.id, joined: true, status: m.status, balance: Number(user.balance || 0) });
     return res.status(500).json({ ok: false, error: ins.error.message });
   }
   const newBalance = Math.round((Number(user.balance || 0) + Number(task.reward || 1.00)) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-  return res.json({ ok: true, credited: true, reward: Number(task.reward || 1.00), balance: newBalance, joined: true, status: m.status });
+  return res.json({ ok: true, credited: true, task_id: task.id, reward: Number(task.reward || 1.00), balance: newBalance, joined: true, status: m.status });
 });
 
 // ---- 1c. Channel LEAVE check — deduct the task reward if they left ----
@@ -477,7 +490,20 @@ app.post('/tasks/status', async (req, res) => {
     const { data: tasks } = await supabase.from('tasks').select('id, kind').in('id', ids);
     kinds = [...new Set((tasks || []).map(t => t.kind))];
   }
-  return res.json({ completed: kinds });
+  return res.json({ completed: kinds, completed_ids: ids });
+});
+
+// Public task list (no auth) — admin-added tasks sync to the user app.
+app.get('/tasks', async (req, res) => {
+  const { data, error } = await supabase.from('tasks')
+    .select('id, kind, title, channel_username, url, reward')
+    .eq('active', true).order('id', { ascending: true }).limit(100);
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ tasks: (data || []).map(t => ({
+    id: t.id, kind: t.kind, title: t.title,
+    channel_username: t.channel_username || null,
+    url: t.url || null, reward: Number(t.reward || 0)
+  })) });
 });
 
 // ---- 1e. Web visit with BACKEND timer (user decision 2026-12-12) ----
@@ -487,7 +513,12 @@ app.post('/tasks/status', async (req, res) => {
 const WEB_VISIT_SECONDS = 30;
 const WEB_VISIT_REWARD = 0.30;
 const WEB_VISIT_DEFAULT_URL = 'https://jrkamrul85.github.io/profitway/';
-async function getOrProvisionWebTask() {
+async function getOrProvisionWebTask(taskId) {
+  if (taskId) {
+    const byId = await supabase.from('tasks').select('*')
+      .eq('id', Number(taskId)).eq('kind', 'web_visit').eq('active', true).single();
+    return byId.data || null;
+  }
   const found = await supabase.from('tasks').select('*').eq('kind', 'web_visit').eq('active', true).order('id', { ascending: true }).limit(1);
   if (found.data && found.data.length) return found.data[0];
   const created = await supabase.from('tasks').insert({
@@ -497,7 +528,7 @@ async function getOrProvisionWebTask() {
   return created.error ? null : created.data;
 }
 app.post('/web-visit/start', async (req, res) => {
-  const { telegram_id } = req.body || {};
+  const { telegram_id, task_id } = req.body || {};
   if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
@@ -506,26 +537,26 @@ app.post('/web-visit/start', async (req, res) => {
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
-  const task = await getOrProvisionWebTask();
+  const task = await getOrProvisionWebTask(task_id);
   if (!task) return res.status(500).json({ ok: false, error: 'task lookup failed' });
   const url = task.url || WEB_VISIT_DEFAULT_URL;
   const existing = await supabase.from('task_completions').select('*')
     .eq('telegram_id', telegram_id).eq('task_id', task.id).single();
   if (existing.data) {
-    if (existing.data.status === 'credited') return res.json({ ok: true, already_completed: true, url });
+    if (existing.data.status === 'credited') return res.json({ ok: true, already_completed: true, task_id: task.id, url });
     // Restart the backend timer on each fresh visit tap.
     await supabase.from('task_completions')
       .update({ created_at: new Date().toISOString() }).eq('id', existing.data.id);
-    return res.json({ ok: true, started: true, url, wait_seconds: WEB_VISIT_SECONDS });
+    return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: WEB_VISIT_SECONDS });
   }
   const ins = await supabase.from('task_completions').insert({
     telegram_id, task_id: task.id, reward: Number(task.reward || WEB_VISIT_REWARD), status: 'started'
   });
   if (ins.error && !isUniqueViolation(ins.error)) return res.status(500).json({ ok: false, error: ins.error.message });
-  return res.json({ ok: true, started: true, url, wait_seconds: WEB_VISIT_SECONDS });
+  return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: WEB_VISIT_SECONDS });
 });
 app.post('/web-visit/verify', async (req, res) => {
-  const { telegram_id } = req.body || {};
+  const { telegram_id, task_id } = req.body || {};
   if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
@@ -534,7 +565,7 @@ app.post('/web-visit/verify', async (req, res) => {
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
-  const task = await getOrProvisionWebTask();
+  const task = await getOrProvisionWebTask(task_id);
   if (!task) return res.status(500).json({ ok: false, error: 'task lookup failed' });
   const { data: comp } = await supabase.from('task_completions').select('*')
     .eq('telegram_id', telegram_id).eq('task_id', task.id).single();
@@ -551,7 +582,7 @@ app.post('/web-visit/verify', async (req, res) => {
   const reward = Number(task.reward || WEB_VISIT_REWARD);
   const newBalance = Math.round((Number(user.balance || 0) + reward) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-  return res.json({ ok: true, credited: true, reward, balance: newBalance });
+  return res.json({ ok: true, credited: true, task_id: task.id, reward, balance: newBalance });
 });
 
 // Public latest notice (no auth) — admin changes sync to the user app.

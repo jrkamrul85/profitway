@@ -16,7 +16,7 @@
     balance: 0, adsToday: 0, adsHour: 0, totalAds: 0,
     hourBucket: hourKey(), dayBucket: dayKey(),
     lastAdAt: 0, checkins: [], refCount: 0, refVerified: 0, refEarned: 0,
-    history: [], tgTaskDone: false, webTaskDone: false, theme: 'red',
+    history: [], tgTaskDone: false, webTaskDone: false, completedTaskIds: [], theme: 'red',
     missionClaims: {}, // demo mode: { 'm10:2026-12-11': true }
     level: { level: 1, name: 'Newcomer' },
     country: '', allowed: true
@@ -58,6 +58,13 @@
   function user() {
     if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) return tg.initDataUnsafe.user;
     return { id: 0, first_name: 'Guest', username: '' };
+  }
+  if (!Array.isArray(state.completedTaskIds)) state.completedTaskIds = [];
+  var serverTasks = null; // null = not loaded yet (hardcoded fallback shows)
+  function escHtml(x) {
+    return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
   function fmt(n) { return (Math.round(n * 100) / 100).toFixed(2); }
   function showMsg(id, text, ok) {
@@ -303,13 +310,103 @@
     return '❌ This app is for users outside Bangladesh right now (admin setting: BD off). VPN use is allowed.';
   }
   // Hide completed task cards everywhere (Earn hub + Tasks screen).
+  function isTaskCompleted(task) {
+    return state.completedTaskIds.indexOf(Number(task.id)) >= 0;
+  }
+  function markTaskCompleted(taskId, kind) {
+    if (taskId && state.completedTaskIds.indexOf(Number(taskId)) < 0) {
+      state.completedTaskIds.push(Number(taskId));
+    }
+    // Legacy kind flags only when no server list (fallback cards).
+    if (!serverTasks) {
+      if (kind === 'tg_channel') state.tgTaskDone = true;
+      if (kind === 'web_visit') state.webTaskDone = true;
+    }
+    save(); applyTaskVisibility();
+  }
   function applyTaskVisibility() {
-    document.querySelectorAll('[data-task-kind="tg_channel"]').forEach(function (el) {
-      el.style.display = state.tgTaskDone ? 'none' : '';
+    // Dynamic (server) cards: hidden per task id once completed.
+    document.querySelectorAll('[data-task-id]').forEach(function (el) {
+      el.style.display = state.completedTaskIds.indexOf(Number(el.getAttribute('data-task-id'))) >= 0 ? 'none' : '';
     });
-    document.querySelectorAll('[data-task-kind="web_visit"]').forEach(function (el) {
-      el.style.display = state.webTaskDone ? 'none' : '';
+    // Hardcoded fallback cards: only when server list unavailable/empty.
+    var useFallback = !serverTasks || !serverTasks.length;
+    document.querySelectorAll('[data-fallback-task]').forEach(function (el) {
+      var kind = el.getAttribute('data-task-kind');
+      var done = kind === 'tg_channel' ? state.tgTaskDone : state.webTaskDone;
+      el.style.display = (useFallback && !done) ? '' : 'none';
     });
+    // Earn hub summary cards: show while any task of that kind remains.
+    ['tg_channel', 'web_visit'].forEach(function (kind) {
+      var remaining;
+      if (serverTasks && serverTasks.length) {
+        remaining = serverTasks.some(function (t) { return t.kind === kind && !isTaskCompleted(t); });
+      } else {
+        remaining = kind === 'tg_channel' ? !state.tgTaskDone : !state.webTaskDone;
+      }
+      document.querySelectorAll('#screen-earn [data-task-kind="' + kind + '"]').forEach(function (el) {
+        el.style.display = remaining ? '' : 'none';
+      });
+    });
+  }
+  // Admin-added tasks sync: fetch the server list + per-task completion.
+  function renderDynamicTasks() {
+    var wrap = document.getElementById('dynamicTasks');
+    if (!wrap || !serverTasks) return;
+    wrap.innerHTML = serverTasks.map(function (t) {
+      var reward = '৳' + Number(t.reward || 0).toFixed(2);
+      var msgId = 'dynMsg-' + t.id;
+      if (t.kind === 'tg_channel') {
+        var ch = t.channel_username || CFG.channelUsername || '@ProfitWayBDBot';
+        return '<div class="task-card" data-task-kind="tg_channel" data-task-id="' + t.id + '">' +
+          '<div class="th"><div class="ti">📣</div>' +
+          '<div><b>' + escHtml(t.title) + '</b><small>' + escHtml(ch) + '</small></div>' +
+          '<div class="reward"><b>' + reward + '</b><small>প্রতি জয়েন</small></div></div>' +
+          '<button type="button" class="go-btn" data-task-action="join" data-task-btn="' + t.id + '">জয়েন করুন</button>' +
+          '<button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" data-task-action="verify-tg" data-task-btn="' + t.id + '">Verify করুন</button>' +
+          '<div class="msg" id="' + msgId + '"></div></div>';
+      }
+      if (t.kind === 'web_visit') {
+        return '<div class="task-card" data-task-kind="web_visit" data-task-id="' + t.id + '">' +
+          '<div class="th"><div class="ti">🌐</div>' +
+          '<div><b>' + escHtml(t.title) + '</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>' +
+          '<div class="reward"><b>' + reward + '</b><small>প্রতি ভিজিট</small></div></div>' +
+          '<button type="button" class="go-btn" data-task-action="visit" data-task-btn="' + t.id + '">ভিজিট করুন</button>' +
+          '<button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" data-task-action="verify-web" data-task-btn="' + t.id + '">Verify করুন</button>' +
+          '<div class="msg" id="' + msgId + '"></div></div>';
+      }
+      return '<div class="task-card" data-task-id="' + t.id + '">' +
+        '<div class="th"><div class="ti">🎯</div>' +
+        '<div><b>' + escHtml(t.title) + '</b><small>টাস্ক</small></div>' +
+        '<div class="reward"><b>' + reward + '</b><small>রিওয়ার্ড</small></div></div></div>';
+    }).join('');
+    applyTaskVisibility();
+  }
+  var tasksLoading = false;
+  function loadTasks() {
+    if (!CFG.apiBase) { applyTaskVisibility(); return; }
+    if (tasksLoading) return;
+    tasksLoading = true;
+    fetch(CFG.apiBase + '/tasks').then(function (r) { return r.json(); }).then(function (j) {
+      if (j && Array.isArray(j.tasks)) {
+        serverTasks = j.tasks;
+        renderDynamicTasks();
+      }
+    }).catch(function () { /* keep hardcoded fallback */ })
+    .then(function () {
+      return apiPost('/tasks/status', {}).then(function (t) {
+        var ids = (t.body && t.body.completed_ids) || [];
+        ids.forEach(function (id) {
+          if (state.completedTaskIds.indexOf(Number(id)) < 0) state.completedTaskIds.push(Number(id));
+        });
+        var done = (t.body && t.body.completed) || [];
+        if (!serverTasks || !serverTasks.length) {
+          if (done.indexOf('tg_channel') >= 0) state.tgTaskDone = true;
+          if (done.indexOf('web_visit') >= 0) state.webTaskDone = true;
+        }
+        save(); applyTaskVisibility();
+      });
+    }).catch(function () { applyTaskVisibility(); }).then(function () { tasksLoading = false; });
   }
   // Fetch profile (level + gate status) once when connected.
   function loadMe() {
@@ -335,13 +432,7 @@
           save(); render();
         }
       }).catch(function () {});
-      // Completed tasks disappear forever — server is the source of truth.
-      apiPost('/tasks/status', {}).then(function (t) {
-        var done = (t.body && t.body.completed) || [];
-        if (done.indexOf('tg_channel') >= 0) state.tgTaskDone = true;
-        if (done.indexOf('web_visit') >= 0) state.webTaskDone = true;
-        save(); applyTaskVisibility();
-      }).catch(function () { applyTaskVisibility(); });
+      loadTasks(); // admin-added tasks + completed-task hiding, server-synced
       if (b.allowed === false) {
         var n = document.getElementById('homeNotice');
         if (n) n.textContent = gateMessage();
@@ -638,100 +729,108 @@
     showMsg('checkinMsg', '✅ Checked in! ৳' + reward + ' credited.', true);
   });
 
-  // ---- TG channel join verify (server-side getChatMember) ----
-  var joinBtn = document.getElementById('joinChannelBtn');
-  if (joinBtn) joinBtn.addEventListener('click', function () {
-    var url = 'https://t.me/' + (CFG.channelUsername || '@ProfitWayBDBot').replace('@', '');
+  // ---- shared task actions (dynamic server tasks + hardcoded fallback) ----
+  function openChannel(username) {
+    var url = 'https://t.me/' + String(username || CFG.channelUsername || '@ProfitWayBDBot').replace('@', '');
     if (tg) { try { tg.openTelegramLink(url); return; } catch (e) { /* fall through */ } }
     window.open(url, '_blank');
-  });
-  var verifyBtn = document.getElementById('verifyChannelBtn');
-  if (verifyBtn) verifyBtn.addEventListener('click', function () {
-    if (state.tgTaskDone) { showMsg('tgMsg', 'Already verified ✓', true); return; }
-    showMsg('tgMsg', 'Checking membership on the server…', true);
-    if (!CFG.apiBase) {
-      // Demo mode: cannot verify without a server + bot token. Never
-      // auto-pass in demo — the user must join, then verify via server.
-      showMsg('tgMsg', '⚠️ আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন।', false);
-      return;
-    }
-    // apiPost() attaches telegram_id + initData — the old raw fetch sent
-    // neither, so the server always rejected it with 400 in production.
-    // /task-complete verifies membership itself AND credits ৳1.00 once
-    // on the server; the client never credits this task locally anymore.
-    apiPost('/task-complete', { channel: CFG.channelUsername }).then(function (res) {
+  }
+  function verifyTgTask(task, msgId) {
+    if (!CFG.apiBase) { showMsg(msgId, '⚠️ আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন।', false); return; }
+    showMsg(msgId, 'Checking membership on the server…', true);
+    var body = task
+      ? { task_id: task.id, channel: task.channel_username || CFG.channelUsername }
+      : { channel: CFG.channelUsername };
+    apiPost('/task-complete', body).then(function (res) {
       var j = res.body || {};
       if (j.credited) {
-        state.tgTaskDone = true;
         if (typeof j.balance === 'number') state.balance = j.balance;
         addTodayEarned(j.reward || 1);
         pushHistory('Channel join task', j.reward || 1, 'Credited');
-        save(); render(); applyTaskVisibility();
-        showMsg('tgMsg', '✅ Verified — you joined the channel! ৳' + (j.reward || 1).toFixed(2) + ' credited.', true);
+        save(); render();
+        showMsg(msgId, '✅ Verified — you joined the channel! ৳' + (j.reward || 1).toFixed(2) + ' credited.', true);
+        markTaskCompleted(j.task_id || (task && task.id), 'tg_channel');
       } else if (j.duplicate) {
-        state.tgTaskDone = true;
         if (typeof j.balance === 'number') state.balance = j.balance;
-        save(); render(); applyTaskVisibility();
-        showMsg('tgMsg', 'Already verified ✓', true);
+        save(); render();
+        showMsg(msgId, 'Already verified ✓', true);
+        markTaskCompleted(j.task_id || (task && task.id), 'tg_channel');
       } else if (j.error === 'bd_not_allowed') {
-        showMsg('tgMsg', gateMessage(), false);
+        showMsg(msgId, gateMessage(), false);
       } else {
-        // Not joined (join request alone is NOT membership — the server
-        // reports status "left") or another server error: no reward.
-        showMsg('tgMsg', '❌ Not joined yet. Please join the channel first, then tap Verify.' + (j.status ? ' (' + j.status + ')' : ''), false);
+        showMsg(msgId, '❌ Not joined yet. Please join the channel first, then tap Verify.' + (j.status ? ' (' + j.status + ')' : ''), false);
       }
-    }).catch(function () { showMsg('tgMsg', '❌ Verification failed (server unreachable). No reward given.', false); });
+    }).catch(function () { showMsg(msgId, '❌ Verification failed (server unreachable). No reward given.', false); });
+  }
+  function startWebTask(task, msgId) {
+    if (!CFG.apiBase) { showMsg(msgId, '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
+    showMsg(msgId, '⏱ শুরু হচ্ছে…', true);
+    apiPost('/web-visit/start', task ? { task_id: task.id } : {}).then(function (res) {
+      var j = res.body || {};
+      if (j.already_completed) { markTaskCompleted(j.task_id || (task && task.id), 'web_visit'); return; }
+      if (j.error === 'bd_not_allowed') { showMsg(msgId, gateMessage(), false); return; }
+      if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
+      var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
+      showMsg(msgId, '⏱ সাইটে ৩০ সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
+      if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
+      window.open(url, '_blank');
+    }).catch(function () { showMsg(msgId, '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
+  }
+  function verifyWebTask(task, msgId) {
+    if (!CFG.apiBase) { showMsg(msgId, '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
+    showMsg(msgId, 'সার্ভারে যাচাই হচ্ছে…', true);
+    apiPost('/web-visit/verify', task ? { task_id: task.id } : {}).then(function (res) {
+      var j = res.body || {};
+      if (j.credited) {
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        addTodayEarned(j.reward || 0.3);
+        pushHistory('Web visit task', j.reward || 0.3, 'Credited');
+        save(); render();
+        markTaskCompleted(j.task_id || (task && task.id), 'web_visit');
+      } else if (j.duplicate) {
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        save(); render();
+        markTaskCompleted(j.task_id || (task && task.id), 'web_visit');
+      } else if (j.error === 'too_early') {
+        showMsg(msgId, '⏱ আরও ' + (j.remaining_seconds || 0) + ' সেকেন্ড সাইটে থাকুন, তারপর Verify চাপুন।', false);
+      } else if (j.error === 'not_started') {
+        showMsg(msgId, 'আগে "ভিজিট করুন" চাপুন।', false);
+      } else if (j.error === 'bd_not_allowed') {
+        showMsg(msgId, gateMessage(), false);
+      } else {
+        showMsg(msgId, '❌ যাচাই হয়নি। আবার চেষ্টা করুন।', false);
+      }
+    }).catch(function () { showMsg(msgId, '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
+  }
+  // Dynamic task buttons (event delegation).
+  var dynWrap = document.getElementById('dynamicTasks');
+  if (dynWrap) dynWrap.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-task-action]') : null;
+    if (!btn || !serverTasks) return;
+    var id = Number(btn.getAttribute('data-task-btn'));
+    var task = serverTasks.filter(function (t) { return Number(t.id) === id; })[0];
+    if (!task) return;
+    var msgId = 'dynMsg-' + task.id;
+    var action = btn.getAttribute('data-task-action');
+    if (action === 'join') openChannel(task.channel_username);
+    else if (action === 'verify-tg') verifyTgTask(task, msgId);
+    else if (action === 'visit') startWebTask(task, msgId);
+    else if (action === 'verify-web') verifyWebTask(task, msgId);
   });
+
+  // ---- TG channel join verify (server-side getChatMember) ----
+  var joinBtn = document.getElementById('joinChannelBtn');
+  if (joinBtn) joinBtn.addEventListener('click', function () { openChannel(CFG.channelUsername); });
+  var verifyBtn = document.getElementById('verifyChannelBtn');
+  if (verifyBtn) verifyBtn.addEventListener('click', function () { verifyTgTask(null, 'tgMsg'); });
 
   // ---- web visit: BACKEND timer (user decision 2026-12-12) ----
   // Visit -> server records start -> site opens -> return after 30s ->
   // Verify -> server checks elapsed and credits once. No local credit.
   var webBtn = document.getElementById('webVisitBtn');
-  if (webBtn) webBtn.addEventListener('click', function () {
-    if (state.webTaskDone) { applyTaskVisibility(); return; }
-    if (!CFG.apiBase) { showMsg('webMsg', '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
-    showMsg('webMsg', '⏱ শুরু হচ্ছে…', true);
-    apiPost('/web-visit/start', {}).then(function (res) {
-      var j = res.body || {};
-      if (j.already_completed) {
-        state.webTaskDone = true; save(); applyTaskVisibility(); return;
-      }
-      if (j.error === 'bd_not_allowed') { showMsg('webMsg', gateMessage(), false); return; }
-      if (!j.started) { showMsg('webMsg', '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
-      var url = j.url || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
-      showMsg('webMsg', '⏱ সাইটে ৩০ সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
-      if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
-      window.open(url, '_blank');
-    }).catch(function () { showMsg('webMsg', '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
-  });
+  if (webBtn) webBtn.addEventListener('click', function () { startWebTask(null, 'webMsg'); });
   var webVerifyBtn = document.getElementById('webVerifyBtn');
-  if (webVerifyBtn) webVerifyBtn.addEventListener('click', function () {
-    if (state.webTaskDone) { applyTaskVisibility(); return; }
-    if (!CFG.apiBase) { showMsg('webMsg', '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
-    showMsg('webMsg', 'সার্ভারে যাচাই হচ্ছে…', true);
-    apiPost('/web-visit/verify', {}).then(function (res) {
-      var j = res.body || {};
-      if (j.credited) {
-        state.webTaskDone = true;
-        if (typeof j.balance === 'number') state.balance = j.balance;
-        addTodayEarned(j.reward || 0.3);
-        pushHistory('Web visit task', j.reward || 0.3, 'Credited');
-        save(); render(); applyTaskVisibility();
-      } else if (j.duplicate) {
-        state.webTaskDone = true;
-        if (typeof j.balance === 'number') state.balance = j.balance;
-        save(); render(); applyTaskVisibility();
-      } else if (j.error === 'too_early') {
-        showMsg('webMsg', '⏱ আরও ' + (j.remaining_seconds || 0) + ' সেকেন্ড সাইটে থাকুন, তারপর Verify চাপুন।', false);
-      } else if (j.error === 'not_started') {
-        showMsg('webMsg', 'আগে "ভিজিট করুন" চাপুন।', false);
-      } else if (j.error === 'bd_not_allowed') {
-        showMsg('webMsg', gateMessage(), false);
-      } else {
-        showMsg('webMsg', '❌ যাচাই হয়নি। আবার চেষ্টা করুন।', false);
-      }
-    }).catch(function () { showMsg('webMsg', '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
-  });
+  if (webVerifyBtn) webVerifyBtn.addEventListener('click', function () { verifyWebTask(null, 'webMsg'); });
 
   // ---- refer copy ----
   var copyBtn = document.getElementById('copyRefBtn');
@@ -835,5 +934,6 @@
   render();
   applyTaskVisibility(); // hide locally-known completed tasks immediately
   loadMe(); // connected mode: fetch level + country-gate status from server
+  loadTasks(); // admin-added tasks appear on every app open
   maybeShowOfferwall();
 })();
