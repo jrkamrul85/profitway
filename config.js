@@ -23,7 +23,7 @@ window.PROFITWAY_CONFIG = {
   withdrawPresets: [100, 200, 500],
   referralPercent: 5,     // 5% of referred user's income
   referralVerifyAds: 100, // referrer earns only after referred user watches 100 ads
-  adCooldownSeconds: 15, // 15-second wait between ad attempts
+  adCooldownSeconds: 1, // 1-second wait between ads (user decision 2026-12-12)
   checkinRewards: [0.5, 0.5, 0.5, 1, 1, 1.5, 2], // 7-day streak, ৳
   // Daily Missions — server-verified from today's ad count, once per day.
   // Max extra payout ৳3.50/day; profit stays positive at $1.00 eCPM (see README).

@@ -754,7 +754,7 @@
   setInterval(function () {
     var cd = cooldownLeft();
     var line = document.getElementById('cooldownLine');
-    if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's (15-second wait)') : '';
+    if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's (1-second wait)') : '';
   }, 1000);
   var support = document.getElementById('supportLine');
   if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
