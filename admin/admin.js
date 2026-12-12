@@ -16,8 +16,35 @@
   // (onTelegramAuth, in a browser). Sent as x-telegram-init-data.
   var adminInitData = '';
   var tgWeb = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+  // Persistent session: the Telegram-signed initData is stored in
+  // localStorage so reopening the panel does not need another Login tap.
+  // Security is unchanged — the server re-verifies the HMAC + admin id on
+  // EVERY /admin/* call, and rejects auth_date older than 7 days, so the
+  // stored value is useless after that window (we drop it client-side too).
+  var SESSION_KEY = 'pw_admin_init';
+  var SESSION_MAX_AGE = 7 * 24 * 3600; // seconds, mirrors server check
+  function sessionFresh(initData) {
+    try {
+      var ad = Number(new URLSearchParams(initData).get('auth_date') || 0);
+      return !!ad && Math.abs(Date.now() / 1000 - ad) <= SESSION_MAX_AGE;
+    } catch (e) { return false; }
+  }
+  function saveSession() {
+    try { if (adminInitData) localStorage.setItem(SESSION_KEY, adminInitData); } catch (e) { /* private mode */ }
+  }
+  function clearSession() {
+    adminInitData = '';
+    try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  var sessionRestored = false, sessionExpired = false;
   if (tgWeb && tgWeb.initData) adminInitData = tgWeb.initData;
-  if (!adminInitData) { try { adminInitData = sessionStorage.getItem('pw_admin_init') || ''; } catch (e) {} }
+  if (!adminInitData) {
+    try {
+      var stored = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY) || '';
+      if (stored && sessionFresh(stored)) { adminInitData = stored; sessionRestored = true; }
+      else if (stored) { sessionExpired = true; clearSession(); }
+    } catch (e) {}
+  }
   // Live data from the server (null = the demo arrays below are used).
   var live = { authed: false, users: null, withdrawals: null, history: null, tasks: null };
   var demoUsers = []; // demo data removed (user decision 2026-12-12)
@@ -36,6 +63,15 @@
     if (h && titles[name]) h.textContent = titles[name];
     var crumb = document.getElementById('pageCrumb');
     if (crumb && titles[name]) crumb.textContent = 'ProfitWay Admin / ' + titles[name];
+  };
+  window.adminLogout = function () {
+    clearSession();
+    live.authed = false;
+    setSectionsVisible(false);
+    var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
+    var mode = document.getElementById('modeLine');
+    if (mode) { mode.textContent = '🔐 Admin login required — Telegram দিয়ে লগইন করুন।'; mode.classList.remove('live'); }
+    toast('লগআউট হয়েছে');
   };
   window.toggleTheme = function () {
     var b = document.body;
@@ -149,6 +185,7 @@
   }
   function showAdminDenied() {
     live.authed = false;
+    clearSession(); // stored credential was rejected — do not retry it forever
     setSectionsVisible(false);
     var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
     var d = document.getElementById('adminDenied'); if (d) d.style.display = 'block';
@@ -166,6 +203,7 @@
     });
     parts.push('hash=' + u.hash);
     adminInitData = parts.join('&');
+    saveSession();
     tryAdminLogin();
   };
   // Redirect flow: Telegram sends the browser back to /admin/?id=..&hash=..
@@ -179,11 +217,27 @@
       });
       parts.push('hash=' + q.get('hash'));
       adminInitData = parts.join('&');
+      saveSession();
       history.replaceState(null, '', location.pathname);
     }
   })();
+  function setSkeleton(on) {
+    document.querySelectorAll('.stat b').forEach(function (b) { b.classList.toggle('skl', on); });
+    ['usersBody', 'wdBody', 'histBody', 'taskBody', 'countryTable'].forEach(function (id) {
+      var e = document.getElementById(id);
+      if (e && on && !live.authed) e.innerHTML = '<div class="skl-row"></div><div class="skl-row"></div><div class="skl-row"></div>';
+    });
+  }
   function tryAdminLogin() {
     if (!API_BASE || !adminInitData) return;
+    // Instant shell: show the panel with skeletons while data loads,
+    // and fetch every section in parallel instead of after the dashboard.
+    var g0 = document.getElementById('adminGate'); if (g0) g0.style.display = 'none';
+    setSectionsVisible(true);
+    setSkeleton(true);
+    var mode0 = document.getElementById('modeLine');
+    if (mode0) mode0.innerHTML = '<span class="dot"></span>⏳ লগইন যাচাই হচ্ছে…';
+    loadLiveAll();
     adminFetch('/admin/dashboard').then(function (d) {
       live.authed = true;
       var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
@@ -210,8 +264,10 @@
               '<div class="row-amt">' + d.by_country[c].ads + ' অ্যাড</div></div>';
           }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
       }
-      loadLiveAll();
-    }).catch(function () { /* 403 -> showAdminDenied already ran */ });
+      setSkeleton(false);
+      saveSession();
+      toast(sessionRestored ? '✅ স্বাগতম — সেশন থেকে লগইন হয়েছে' : '✅ অ্যাডমিন লগইন হয়েছে');
+    }).catch(function () { setSkeleton(false); /* 403 -> showAdminDenied already ran */ });
   }
   function loadLiveAll() {
     loadLiveUsers(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings();
@@ -699,7 +755,10 @@
       setSectionsVisible(false);
       var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
       var mode2 = document.getElementById('modeLine');
-      if (mode2) mode2.textContent = '🔐 Admin login required — Telegram দিয়ে লগইন করুন।';
+      if (mode2) mode2.textContent = sessionExpired
+        ? '⏰ সেশন শেষ হয়ে গেছে — আবার Telegram দিয়ে লগইন করুন।'
+        : '🔐 Admin login required — Telegram দিয়ে লগইন করুন।';
+      if (sessionExpired) toast('⏰ সেশন শেষ — আবার লগইন করুন', false);
     }
   }
   init();

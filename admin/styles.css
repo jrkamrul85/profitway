@@ -351,3 +351,8 @@ label{font-size:13px;font-weight:600;color:var(--muted);display:block;margin:10p
   .tabs button{width:auto}
   .main{padding:16px 14px 50px}
 }
+
+/* Login smoothness: skeleton shimmer while section data loads */
+.skl{color:transparent!important;border-radius:8px;background:linear-gradient(90deg,var(--line,#e5e7eb) 25%,#f3f4f6 50%,var(--line,#e5e7eb) 75%);background-size:200% 100%;animation:sklShine 1.2s infinite}
+.skl-row{height:52px;margin:8px 0;border-radius:12px;background:linear-gradient(90deg,var(--line,#e5e7eb) 25%,#f3f4f6 50%,var(--line,#e5e7eb) 75%);background-size:200% 100%;animation:sklShine 1.2s infinite}
+@keyframes sklShine{to{background-position:-200% 0}}

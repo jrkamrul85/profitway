@@ -660,15 +660,20 @@
   }
   function tryWatchAd(msgId) {
     rollover();
-    if (adInFlight || Date.now() - adSettledAt < 2000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
+    if (adInFlight || Date.now() - adSettledAt < 3000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
     var cd = cooldownLeft();
     if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
     if (state.adsHour >= CFG.hourlyLimit) { showMsg(msgId, 'Hourly limit reached (50 ads/hour). Try next hour.', false); return; }
     if (state.adsToday >= CFG.dailyLimit) { showMsg(msgId, 'Daily limit reached (200 ads/day). Come back tomorrow.', false); return; }
 
     adInFlight = true;
+    var adDone = false; // ignore duplicate SDK callbacks for this one click
     var btns = [document.getElementById('watchAdBtn'), document.getElementById('watchAdBtn2')];
-    btns.forEach(function (b) { if (b) b.disabled = true; });
+    var btnLabels = btns.map(function (b) { return b ? b.innerHTML : ''; });
+    btns.forEach(function (b) { if (b) { b.disabled = true; b.classList.add('ad-busy'); b.innerHTML = '⏳ অ্যাড চলছে…'; } });
+    function releaseAdBtns() {
+      btns.forEach(function (b, i) { if (b) { b.disabled = false; b.classList.remove('ad-busy'); if (btnLabels[i]) b.innerHTML = btnLabels[i]; } });
+    }
     showMsg(msgId, 'Loading ad…', true);
     // Dark video box + 15s countdown while the ad plays.
     var adBox = document.getElementById('adVideoBox');
@@ -693,15 +698,15 @@
     }
 
     function onSuccess() {
+      if (adDone) return; adDone = true; // one click = one reward path
       // NO DOUBLE CREDIT: in connected mode the SERVER is the only one
       // that credits (idempotent on reward_id). The client used to credit
       // locally first AND call the server — that paid every ad twice.
       // Demo mode (no apiBase) keeps the local credit so Kamrul can test.
       hideAdBox();
-      btns.forEach(function (b) { if (b) b.disabled = false; });
       state.lastAdAt = Date.now();
       if (!CFG.apiBase) {
-        adInFlight = false;
+        adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
         state.adsHour++; state.adsToday++; state.totalAds++;
         addBalance(CFG.rewardPerAd);
         pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
@@ -712,7 +717,7 @@
       // Unique reward_id: timestamp + random, so two taps can never share one.
       var rid = 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
       apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd }).then(function (res) {
-        adInFlight = false; adSettledAt = Date.now();
+        adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
         var j = res.body || {};
         if (j.credited) {
           state.adsHour++; state.adsToday++;
@@ -730,16 +735,17 @@
           showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
         }
       }).catch(function () {
-        adInFlight = false;
+        adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
         // Server unreachable: NO local credit (that would double-pay when
         // the server later reconciles). The user can watch another ad.
         showMsg(msgId, '❌ Server unreachable — no reward added. Please try again.', false);
       });
     }
     function onFail(reason) {
-      adInFlight = false;
+      if (adDone) return; adDone = true;
+      adInFlight = false; adSettledAt = Date.now();
       hideAdBox();
-      btns.forEach(function (b) { if (b) b.disabled = false; });
+      releaseAdBtns();
       state.lastAdAt = Date.now(); save(); render();
       // Anti-fraud: failed / closed / no-fill ad = NO reward, by design.
       showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
