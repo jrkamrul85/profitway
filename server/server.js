@@ -128,8 +128,13 @@ function verifyInitData(initData) {
 // Returns the numeric id, or null if absent/unparseable.
 function initDataUserId(initData) {
   try {
-    const user = JSON.parse(new URLSearchParams(initData).get('user') || 'null');
-    return user && typeof user.id === 'number' ? user.id : null;
+    const params = new URLSearchParams(initData);
+    // Mini App initData carries a `user` JSON field; the Telegram Login
+    // Widget (browser admin login) carries a flat `id` field instead.
+    const user = JSON.parse(params.get('user') || 'null');
+    if (user && typeof user.id === 'number') return user.id;
+    const flatId = params.get('id');
+    return flatId && /^\d+$/.test(flatId) ? Number(flatId) : null;
   } catch (e) {
     return null;
   }
