@@ -116,12 +116,20 @@ function verifyInitData(initData) {
   for (const [key, value] of params) pairs.push(key + '=' + value);
   pairs.sort();
   const dataCheckString = pairs.join('\n');
-  const secretKey = crypto.createHash('sha256').update(BOT_TOKEN).digest();
-  const hmac = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
-  const a = Buffer.from(hmac, 'utf8');
+  // Mini App initData: secret = HMAC_SHA256(key="WebAppData", msg=bot token).
+  // Login Widget data: secret = SHA256(bot token). Try both so the Mini App
+  // and the browser admin login both verify.
+  const secrets = [
+    crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest(),
+    crypto.createHash('sha256').update(BOT_TOKEN).digest()
+  ];
   const b = Buffer.from(hash.toLowerCase(), 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  for (const secretKey of secrets) {
+    const hmac = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+    const a = Buffer.from(hmac, 'utf8');
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  return false;
 }
 
 // Parse the Telegram user id embedded in a validated initData string.
