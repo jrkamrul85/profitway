@@ -244,7 +244,7 @@ function missionDefs(settings) {
 }
 
 app.get('/health', (req, res) => res.json({
-  ok: true, app: 'ProfitWay', time: new Date().toISOString(),
+  ok: true, app: 'ProfitWay', version: 'sig-fix-1', time: new Date().toISOString(),
   // Safe diagnostics only — never the secret values themselves.
   bot_token_format_ok: /^\d+:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN || ''),
   bot_id_matches: (BOT_TOKEN || '').split(':')[0] === '9134686155',
