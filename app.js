@@ -1100,10 +1100,24 @@
   if (webVerifyBtn) webVerifyBtn.addEventListener('click', function () { verifyWebTask(null, 'webMsg'); });
 
   // ---- refer copy ----
+  // 5 attractive variants rotate on every copy/share (user 2026-12-12):
+  // each draw takes the next text, so consecutive shares never repeat.
+  var REF_SHARE_VARIANTS = [
+    'আপনি প্রতিদিন চাইলেই ৳100 থেকে ৳500 পর্যন্ত ইনকাম করতে পারবেন! ProfitWay-তে জয়েন করুন, অ্যাড দেখুন, টাস্ক করুন, রেফার করে বাড়তি আয় করুন 👉 {link}',
+    '💸 ঘরে বসেই মোবাইল দিয়ে আয় করুন! ProfitWay-তে প্রতিদিন ৳100–৳500 পর্যন্ত ইনকাম করা সম্ভব — অ্যাড দেখুন, সহজ টাস্ক করুন, টাকা তুলুন বিকাশ/নগদে 👉 {link}',
+    '🔥 ফ্রি সময়টা কাজে লাগান! ProfitWay অ্যাপে অ্যাড দেখে আর টাস্ক করে প্রতিদিন ৳100 থেকে ৳500 পর্যন্ত আয় করুন। আজই জয়েন করুন 👉 {link}',
+    '🎁 বন্ধুদের নিয়ে আয় বাড়ান! ProfitWay-তে রেফার করলেই বাড়তি কমিশন, নিজে কাজ করলে প্রতিদিন ৳100–৳500 পর্যন্ত ইনকাম 👉 {link}',
+    '📱 শুধু মোবাইল থাকলেই হবে! ProfitWay-তে জয়েন করে অ্যাড, টাস্ক আর অফার থেকে প্রতিদিন ৳100 থেকে ৳500 পর্যন্ত ইনকাম করুন 👉 {link}'
+  ];
   function refShareText() {
     var inp = document.getElementById('refLink');
     var link = inp ? inp.value : '';
-    return 'আপনি প্রতিদিন চাইলেই ৳100 থেকে ৳500 পর্যন্ত ইনকাম করতে পারবেন! ProfitWay-তে জয়েন করুন, অ্যাড দেখুন, টাস্ক করুন, রেফার করে বাড়তি আয় করুন 👉 ' + link;
+    var idx = 0;
+    try {
+      idx = parseInt(localStorage.getItem('pw_ref_variant') || '0', 10) || 0;
+      localStorage.setItem('pw_ref_variant', String((idx + 1) % REF_SHARE_VARIANTS.length));
+    } catch (e) { idx = Math.floor(Math.random() * REF_SHARE_VARIANTS.length); }
+    return REF_SHARE_VARIANTS[idx % REF_SHARE_VARIANTS.length].replace('{link}', link);
   }
   var copyBtn = document.getElementById('copyRefBtn');
   if (copyBtn) copyBtn.addEventListener('click', function () {
