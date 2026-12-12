@@ -50,6 +50,11 @@
     state.balance = Math.round((state.balance + n) * 100) / 100;
     state.todayEarned = Math.round(((state.todayEarned || 0) + n) * 100) / 100;
   }
+  // Today's earnings only (used when the server sets the balance itself,
+  // so the client must not add the amount a second time).
+  function addTodayEarned(n) {
+    state.todayEarned = Math.round(((state.todayEarned || 0) + n) * 100) / 100;
+  }
   function user() {
     if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) return tg.initDataUnsafe.user;
     return { id: 0, first_name: 'Guest', username: '' };
@@ -304,6 +309,10 @@
       var b = res.body || {};
       if (b.country) state.country = b.country;
       if (b.level) state.level = b.level;
+      // Server is the source of truth for money: sync balance + total ads
+      // on every launch so a local demo balance can never double-count.
+      if (typeof b.balance === 'number') state.balance = b.balance;
+      if (typeof b.total_ads === 'number') state.totalAds = b.total_ads;
       state.allowed = b.allowed !== false;
       save(); render();
       if (b.allowed === false) {
@@ -505,26 +514,48 @@
     }
 
     function onSuccess() {
-      adInFlight = false;
+      // NO DOUBLE CREDIT: in connected mode the SERVER is the only one
+      // that credits (idempotent on reward_id). The client used to credit
+      // locally first AND call the server — that paid every ad twice.
+      // Demo mode (no apiBase) keeps the local credit so Kamrul can test.
       hideAdBox();
       btns.forEach(function (b) { if (b) b.disabled = false; });
       state.lastAdAt = Date.now();
-      state.adsHour++; state.adsToday++; state.totalAds++;
-      addBalance(CFG.rewardPerAd);
-      pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
-      save(); render();
-      showMsg(msgId, '🎉 রিওয়ার্ড যোগ হয়েছে! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
-      if (CFG.apiBase) {
-        // Connected mode: ask the server to credit (idempotent). The local
-        // credit above is demo-mode only; server mode reconciles on next load.
-        fetch(CFG.apiBase + '/ad-reward', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ telegram_id: user().id, reward_id: 'ad_' + Date.now(), amount: CFG.rewardPerAd, initData: tg ? tg.initData : '' })
-        }).then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (j) {
-          if (j && j.error === 'bd_not_allowed') showMsg(msgId, gateMessage(), false);
-          else if (j && j.error) showMsg(msgId, '❌ Server did not credit this ad: ' + j.error, false);
-        }).catch(function () { /* server will reconcile; demo credit stands */ });
+      if (!CFG.apiBase) {
+        adInFlight = false;
+        state.adsHour++; state.adsToday++; state.totalAds++;
+        addBalance(CFG.rewardPerAd);
+        pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
+        save(); render();
+        showMsg(msgId, '🎉 রিওয়ার্ড যোগ হয়েছে! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
+        return;
       }
+      // Unique reward_id: timestamp + random, so two taps can never share one.
+      var rid = 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd }).then(function (res) {
+        adInFlight = false;
+        var j = res.body || {};
+        if (j.credited) {
+          state.adsHour++; state.adsToday++;
+          state.totalAds = (typeof j.total_ads === 'number') ? j.total_ads : state.totalAds + 1;
+          state.balance = (typeof j.balance === 'number') ? j.balance : state.balance + CFG.rewardPerAd;
+          addTodayEarned(CFG.rewardPerAd);
+          pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
+          save(); render();
+          showMsg(msgId, '🎉 রিওয়ার্ড যোগ হয়েছে! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
+        } else if (j.duplicate) {
+          showMsg(msgId, '⚠️ This ad was already credited — no double reward.', false);
+        } else if (j.error === 'bd_not_allowed') {
+          showMsg(msgId, gateMessage(), false);
+        } else {
+          showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
+        }
+      }).catch(function () {
+        adInFlight = false;
+        // Server unreachable: NO local credit (that would double-pay when
+        // the server later reconciles). The user can watch another ad.
+        showMsg(msgId, '❌ Server unreachable — no reward added. Please try again.', false);
+      });
     }
     function onFail(reason) {
       adInFlight = false;
@@ -582,18 +613,30 @@
       showMsg('tgMsg', '⚠️ Demo mode: server verification is not connected yet. Join the channel, then Verify will be checked by the server (getChatMember). No reward is given without a server check.', false);
       return;
     }
-    fetch(CFG.apiBase + '/verify-channel', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: user().id, channel: CFG.channelUsername })
-    }).then(function (r) { return r.json(); }).then(function (res) {
-      if (res && res.joined) {
+    // apiPost() attaches telegram_id + initData — the old raw fetch sent
+    // neither, so the server always rejected it with 400 in production.
+    // /task-complete verifies membership itself AND credits ৳1.00 once
+    // on the server; the client never credits this task locally anymore.
+    apiPost('/task-complete', { channel: CFG.channelUsername }).then(function (res) {
+      var j = res.body || {};
+      if (j.credited) {
         state.tgTaskDone = true;
-        addBalance(1);
-        pushHistory('Channel join task', 1, 'Credited');
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        addTodayEarned(j.reward || 1);
+        pushHistory('Channel join task', j.reward || 1, 'Credited');
         save(); render();
-        showMsg('tgMsg', '✅ Verified — you joined the channel! ৳1.00 credited.', true);
+        showMsg('tgMsg', '✅ Verified — you joined the channel! ৳' + (j.reward || 1).toFixed(2) + ' credited.', true);
+      } else if (j.duplicate) {
+        state.tgTaskDone = true;
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        save(); render();
+        showMsg('tgMsg', 'Already verified ✓', true);
+      } else if (j.error === 'bd_not_allowed') {
+        showMsg('tgMsg', gateMessage(), false);
       } else {
-        showMsg('tgMsg', '❌ Not joined yet. Please join the channel first, then tap Verify.', false);
+        // Not joined (join request alone is NOT membership — the server
+        // reports status "left") or another server error: no reward.
+        showMsg('tgMsg', '❌ Not joined yet. Please join the channel first, then tap Verify.' + (j.status ? ' (' + j.status + ')' : ''), false);
       }
     }).catch(function () { showMsg('tgMsg', '❌ Verification failed (server unreachable). No reward given.', false); });
   });
@@ -673,16 +716,30 @@
     if (!account) { showMsg('wdMsg', 'Please enter your account / number.', false); return; }
     if (amt < CFG.minWithdraw) { showMsg('wdMsg', 'Minimum withdraw is ৳' + CFG.minWithdraw + '.', false); return; }
     if (amt > state.balance) { showMsg('wdMsg', 'Insufficient balance. Your balance is ৳' + fmt(state.balance) + '.', false); return; }
-    state.balance = Math.round((state.balance - amt) * 100) / 100;
-    pushHistory('Withdraw (' + method + ')', -amt, 'Pending admin review');
-    save(); render();
-    showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Admin will review it.', true);
-    if (CFG.apiBase) {
-      fetch(CFG.apiBase + '/withdraw-request', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telegram_id: user().id, amount: amt, method: method, account: account })
-      }).catch(function () { /* demo request already recorded locally */ });
+    // NO DOUBLE DEDUCT: in connected mode the SERVER deducts and returns
+    // the new balance; the client only syncs to it. Demo mode deducts
+    // locally. (The old code deducted locally AND on the server.)
+    if (!CFG.apiBase) {
+      state.balance = Math.round((state.balance - amt) * 100) / 100;
+      pushHistory('Withdraw (' + method + ')', -amt, 'Pending admin review');
+      save(); render();
+      showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Admin will review it.', true);
+      return;
     }
+    apiPost('/withdraw-request', { amount: amt, method: method, account: account }).then(function (res) {
+      var j = res.body || {};
+      if (j.ok) {
+        if (typeof j.balance === 'number') state.balance = j.balance;
+        else state.balance = Math.round((state.balance - amt) * 100) / 100;
+        pushHistory('Withdraw (' + method + ')', -amt, 'Pending admin review');
+        save(); render();
+        showMsg('wdMsg', '✅ Withdrawal request submitted: ৳' + amt + ' via ' + method + '. Admin will review it.', true);
+      } else {
+        showMsg('wdMsg', '❌ Withdrawal failed: ' + (j.error || 'unknown error') + ' — balance unchanged.', false);
+      }
+    }).catch(function () {
+      showMsg('wdMsg', '❌ Server unreachable — withdrawal NOT submitted, balance unchanged.', false);
+    });
   });
 
   // ---- phone login (backup) ----

@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -50,6 +50,21 @@
         <span class="date-pill" id="dashDate">📅 —</span>
         <span class="mode-pill" id="modeLine"><span class="dot"></span>Demo mode — connect the server + Supabase in admin.js to see live data.</span>
       </div>
+    </div>
+
+    <!-- Admin login gate: shown only when the server is connected and no
+         Telegram identity is available yet. Login is Telegram ONLY (no
+         password). The widget needs /setdomain in BotFather for this
+         page's domain; inside Telegram the WebApp initData is used instead. -->
+    <div id="adminGate" class="card" style="display:none">
+      <h3>🔐 অ্যাডমিন লগইন</h3>
+      <div class="card-sub">শুধু অ্যাডমিন ঢুকতে পারবে (Telegram ID 5058201527)। Telegram দিয়ে লগইন করুন — কোনো পাসওয়ার্ড লাগবে না।</div>
+      <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="ProfitWayBD_Bot" data-size="large" data-onauth="onTelegramAuth" data-request-access="write"></script>
+      <div class="msg" id="gateMsg"></div>
+    </div>
+    <div id="adminDenied" class="card" style="display:none">
+      <h3>⛔ শুধু অ্যাডমিন ঢুকতে পারবে</h3>
+      <div class="card-sub">এই অ্যাডমিন প্যানেল শুধু ProfitWay-এর অ্যাডমিনের জন্য। অন্য Telegram অ্যাকাউন্ট দিয়ে লগইন করলে ঢোকা যাবে না। অ্যাডমিনের নিজের অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।</div>
     </div>
 
     <section id="tab-dashboard" class="active">
@@ -188,12 +203,15 @@
         <label>চ্যানেল / URL</label><input id="taskTarget" placeholder="@ProfitWayBD বা https://…">
         <button class="btn" onclick="addTask()">➕ টাস্ক যোগ করুন</button>
         <div class="msg" id="taskMsg"></div>
+        <button class="btn ghost" onclick="runRevokeCheck()">🔍 চ্যানেল লিভ চেক</button>
+        <div class="card-sub">যারা চ্যানেল জয়েন করে রিওয়ার্ড নিয়ে পরে লিভ নিয়েছে, তাদের রিওয়ার্ড কেটে নেবে। (Best-effort: শুধু এই বাটন চাপলেই চেক হয়।)</div>
+        <div class="msg" id="revokeMsg"></div>
         <div class="sec-label">বর্তমান টাস্ক <span class="muted" id="taskCount">—</span></div>
         <div class="row-list" id="taskBody"></div>
       </div>
     </section>
   </main>
 </div>
-<script src="admin.js"></script>
+<script src="admin.js?v=4"></script>
 </body>
 </html>

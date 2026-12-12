@@ -1,12 +1,24 @@
 /* ProfitWay Admin — demo data until the server is connected.
- * To go live, set API_BASE to your server URL (bot/server) and ADMIN_ID
- * to your Telegram ID, then the admin endpoints in server.js are used.
- * Never put SUPABASE_SERVICE_KEY or TELEGRAM_BOT_TOKEN in this file.
+ * To go live, set API_BASE to your server URL (bot/server). Admin login
+ * is Telegram ONLY: the panel sends Telegram initData (from Telegram
+ * WebApp when opened inside Telegram, or from the Telegram Login Widget
+ * in a browser) and the server verifies the HMAC and requires the user
+ * id to equal ADMIN_TELEGRAM_ID (5058201527). There is no password and
+ * no x-admin-id header anymore — that header was spoofable by anyone
+ * who knew the id. Never put SUPABASE_SERVICE_KEY or TELEGRAM_BOT_TOKEN
+ * in this file.
  */
 (function () {
   'use strict';
   var API_BASE = ''; // e.g. 'https://your-api.example.com'
-  var ADMIN_ID = ''; // your Telegram ID, e.g. '123456789'
+  // Telegram initData proving who the admin is. Filled from
+  // Telegram.WebApp.initData (inside Telegram) or the Login Widget
+  // (onTelegramAuth, in a browser). Sent as x-telegram-init-data.
+  var adminInitData = '';
+  var tgWeb = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+  if (tgWeb && tgWeb.initData) adminInitData = tgWeb.initData;
+  // Live data from the server (null = the demo arrays below are used).
+  var live = { authed: false, users: null, withdrawals: null, history: null, tasks: null };
   var demoUsers = [
     { telegram_id: 903286512, name: 'Demo User 1', username: 'demo1', country: 'BD', balance: 42.5, total_ads: 812, banned: false },
     { telegram_id: 111222333, name: 'Demo User 2', username: 'demo2', country: 'BD', balance: 105.0, total_ads: 1750, banned: false },
@@ -70,11 +82,13 @@
     });
     renderWithdrawals();
   };
+  function wdSrc() { return live.withdrawals || demoWithdrawals; }
   function renderWdMethodChips() {
     var box = document.getElementById('wdMethodChips');
     if (!box) return;
-    var counts = { all: demoWithdrawals.length };
-    demoWithdrawals.forEach(function (w) { counts[w.method] = (counts[w.method] || 0) + 1; });
+    var src = wdSrc();
+    var counts = { all: src.length };
+    src.forEach(function (w) { counts[w.method] = (counts[w.method] || 0) + 1; });
     var methods = ['all', 'bkash', 'nagad', 'rocket', 'recharge', 'binance'];
     box.innerHTML = methods.map(function (m) {
       var label = m === 'all' ? 'সব মেথড' : methodLabel(m);
@@ -83,29 +97,121 @@
     }).join('');
   }
   function renderWdSummary() {
-    var pend = demoWithdrawals.filter(function (w) { return w.status === 'pending'; });
-    var paid = demoWithdrawals.filter(function (w) { return w.status === 'approved'; });
-    var sum = function (rows) { return rows.reduce(function (a, w) { return a + w.amount; }, 0); };
+    var src = wdSrc();
+    var pend = src.filter(function (w) { return w.status === 'pending'; });
+    var paid = src.filter(function (w) { return w.status === 'approved' || w.status === 'paid'; });
+    var sum = function (rows) { return rows.reduce(function (a, w) { return a + Number(w.amount || 0); }, 0); };
     var set = function (id, v) { var e = document.getElementById(id); if (e) e.textContent = v; };
     set('wdSumPending', '৳' + sum(pend).toFixed(2));
     set('wdSumPendingCount', pend.length);
     set('wdSumPaid', '৳' + sum(paid).toFixed(2));
-    set('wdSumTotal', '৳' + sum(demoWithdrawals).toFixed(2));
-    set('wdSumTotalCount', demoWithdrawals.length);
+    set('wdSumTotal', '৳' + sum(src).toFixed(2));
+    set('wdSumTotalCount', src.length);
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function methodClass(m) { return ({ bkash: 'bkash', nagad: 'nagad', rocket: 'rocket', recharge: 'recharge', binance: 'binance' })[m] || ''; }
   function methodLabel(m) { return ({ bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', recharge: 'Recharge', binance: 'Binance' })[m] || m; }
   function msg(id, text) { var e = document.getElementById(id); if (e) { e.textContent = text; e.classList.add('show'); } }
+  // ---- Admin auth plumbing ----
+  function adminHeaders() {
+    var h = { 'Content-Type': 'application/json' };
+    if (adminInitData) h['x-telegram-init-data'] = adminInitData;
+    return h;
+  }
+  // All live admin calls go through here. 401/403 = not the admin: show
+  // the denied state and stop (never fall back to demo data silently).
+  function adminFetch(path, opts) {
+    opts = opts || {};
+    opts.headers = adminHeaders();
+    return fetch(API_BASE + path, opts).then(function (r) {
+      if (r.status === 401 || r.status === 403) { showAdminDenied(); return Promise.reject(new Error('admin only')); }
+      return r.json();
+    });
+  }
+  function setSectionsVisible(v) {
+    document.querySelectorAll('main section').forEach(function (s) { s.style.display = v ? '' : 'none'; });
+  }
+  function showAdminDenied() {
+    live.authed = false;
+    setSectionsVisible(false);
+    var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
+    var d = document.getElementById('adminDenied'); if (d) d.style.display = 'block';
+    var mode = document.getElementById('modeLine');
+    if (mode) { mode.textContent = '⛔ শুধু অ্যাডমিন ঢুকতে পারবে'; mode.classList.remove('live'); }
+  }
+  // Telegram Login Widget callback (browser login). The widget passes the
+  // authed user object incl. hash; we rebuild the initData query string
+  // so the server can verify the SAME HMAC as WebApp initData.
+  window.onTelegramAuth = function (u) {
+    if (!u || !u.id || !u.hash) return;
+    var parts = [];
+    ['id', 'first_name', 'last_name', 'username', 'photo_url', 'auth_date'].forEach(function (k) {
+      if (u[k] !== undefined && u[k] !== null && u[k] !== '') parts.push(k + '=' + encodeURIComponent(u[k]));
+    });
+    parts.push('hash=' + u.hash);
+    adminInitData = parts.join('&');
+    tryAdminLogin();
+  };
+  function tryAdminLogin() {
+    if (!API_BASE || !adminInitData) return;
+    adminFetch('/admin/dashboard').then(function (d) {
+      live.authed = true;
+      var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
+      var dn = document.getElementById('adminDenied'); if (dn) dn.style.display = 'none';
+      setSectionsVisible(true);
+      var mode = document.getElementById('modeLine');
+      if (mode) { mode.innerHTML = '<span class="dot"></span>Connected mode — API: ' + esc(API_BASE) + ' · Admin logged in ✓'; mode.classList.add('live'); }
+      if (d.total_users !== undefined) document.getElementById('statUsers').textContent = d.total_users;
+      if (d.ads_last_24h !== undefined) document.getElementById('statAds').textContent = d.ads_last_24h;
+      if (d.pending_withdrawals !== undefined) document.getElementById('statPending').textContent = d.pending_withdrawals;
+      loadLiveAll();
+    }).catch(function () { /* 403 -> showAdminDenied already ran */ });
+  }
+  function loadLiveAll() {
+    loadLiveUsers(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings();
+  }
+  function loadLiveUsers() {
+    adminFetch('/admin/users?limit=100').then(function (d) { live.users = d.users || []; renderUsers(); }).catch(function () {});
+  }
+  function loadLiveWithdrawals() {
+    adminFetch('/admin/withdrawals?limit=100').then(function (d) { live.withdrawals = d.withdrawals || []; renderWithdrawals(); }).catch(function () {});
+  }
+  function loadLiveHistory() {
+    var p = '/admin/history?limit=100' + (histUser !== null ? '&telegram_id=' + histUser : '');
+    adminFetch(p).then(function (d) { live.history = d.history || []; renderHistory(); }).catch(function () {});
+  }
+  function loadLiveTasks() {
+    adminFetch('/admin/tasks').then(function (d) { live.tasks = d.tasks || []; renderTasks(); }).catch(function () {});
+  }
+  function loadLiveSettings() {
+    adminFetch('/admin/settings').then(function (s) {
+      var set = function (id, v) {
+        var e = document.getElementById(id);
+        if (e && v !== undefined) { if (e.type === 'checkbox') e.checked = !!v; else e.value = v; }
+      };
+      set('sReward', s.reward_per_ad); set('sHour', s.hourly_limit); set('sDay', s.daily_limit);
+      set('sMinWd', s.min_withdraw); set('sRefPct', s.referral_percent); set('sRefAds', s.referral_verify_ads);
+      set('sCooldown', s.ad_cooldown_seconds); set('sGigapub', s.gigapub_enabled);
+      set('sVpn', s.vpn_block); set('sBdAllowed', s.bd_allowed); set('sMissions', s.missions_enabled);
+      set('sM10', s.mission_bonus_10); set('sM50', s.mission_bonus_50); set('sM100', s.mission_bonus_100);
+      set('sLb', s.leaderboard_enabled); set('sLbPrize', s.leaderboard_prize_enabled);
+      set('sLbPrizeAmt', s.leaderboard_prize_amount); set('sOw', s.offerwall_enabled);
+      set('sOwPid', s.offerwall_project_id); set('sOwMax', s.offerwall_max_reward);
+      set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
+      set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
+      set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
+    }).catch(function () {});
+  }
 
   window.renderUsers = function () {
     var q = (document.getElementById('userSearch').value || '').toLowerCase();
     var body = document.getElementById('usersBody');
-    var rows = demoUsers.filter(function (u) {
+    var src = live.users || demoUsers;
+    var rows = src.filter(function (u) {
       return !q || String(u.telegram_id).includes(q) || (u.name || '').toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q);
     });
     var count = document.getElementById('usersCount');
-    if (count) count.textContent = q ? rows.length + ' জন পাওয়া গেছে · মোট ' + demoUsers.length + ' জন' : demoUsers.length + ' জন';
+    if (count) count.textContent = q ? rows.length + ' জন পাওয়া গেছে · মোট ' + src.length + ' জন' : src.length + ' জন';
     body.innerHTML = rows.map(function (u) {
       var initial = (u.name || '?').charAt(0).toUpperCase();
       return '<div class="row-item users-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
@@ -119,32 +225,48 @@
     }).join('') || '<div class="empty"><div class="big">🔍</div><b>No users found.</b>অন্য কিছু লিখে খুঁজে দেখুন।</div>';
   };
   window.toggleBan = function (id) {
+    if (live.authed) {
+      var cur = (live.users || []).find(function (x) { return x.telegram_id === id; });
+      var next = !(cur && cur.banned);
+      adminFetch('/admin/users/' + id + '/ban', { method: 'POST', body: JSON.stringify({ banned: next }) })
+        .then(function () { loadLiveUsers(); }).catch(function () {});
+      return;
+    }
     var u = demoUsers.find(function (x) { return x.telegram_id === id; });
     if (u) { u.banned = !u.banned; renderUsers(); }
   };
   function renderWithdrawals() {
     var body = document.getElementById('wdBody');
     renderWdSummary(); renderWdMethodChips();
-    var rows = demoWithdrawals.filter(function (w) {
+    var src = wdSrc();
+    var rows = src.filter(function (w) {
       return (wdFilter === 'all' || w.status === wdFilter) && (wdMethod === 'all' || w.method === wdMethod);
     });
     var count = document.getElementById('wdCount');
     if (count) {
-      var pend = demoWithdrawals.filter(function (w) { return w.status === 'pending'; }).length;
-      count.textContent = demoWithdrawals.length + ' টি রিকোয়েস্ট · ' + pend + ' টি পেন্ডিং' + (wdFilter !== 'all' ? ' · দেখানো হচ্ছে: ' + rows.length + ' টি' : '');
+      var pend = src.filter(function (w) { return w.status === 'pending'; }).length;
+      count.textContent = src.length + ' টি রিকোয়েস্ট · ' + pend + ' টি পেন্ডিং' + (wdFilter !== 'all' ? ' · দেখানো হচ্ছে: ' + rows.length + ' টি' : '');
     }
     body.innerHTML = rows.map(function (w) {
       var actions = w.status === 'pending'
         ? '<div class="row-actions c-actions"><button class="btn sm ok" onclick="decideWd(' + w.id + ',\'approved\')">✓ Approve</button> <button class="btn sm danger" onclick="decideWd(' + w.id + ',\'rejected\')">✕ Reject</button></div>'
         : '<div class="row-actions c-actions"></div>';
+      var isPaid = w.status === 'approved' || w.status === 'paid';
+      var pillCls = w.status === 'pending' ? 'pending' : isPaid ? 'approved' : 'rejected';
+      var pillTxt = w.status === 'pending' ? '⏳ Pending' : isPaid ? '✓ Paid' : '✕ Rejected';
       return '<div class="row-item wd-grid"><div class="row-ic c-avatar ' + methodClass(w.method) + '">' + esc(methodLabel(w.method).charAt(0)) + '</div>' +
         '<div class="row-body c-name"><div class="row-title">' + methodLabel(w.method) + ' · ' + esc(w.account) + '</div>' +
-        '<div class="row-sub">User ID ' + w.telegram_id + ' · Request #' + w.id + ' · 🕐 ' + esc(w.requested_at || '—') + '</div></div>' +
+        '<div class="row-sub">User ID ' + w.telegram_id + ' · Request #' + w.id + ' · 🕐 ' + esc(w.requested_at || w.created_at || '—') + '</div></div>' +
         '<div class="row-amt c-amt">৳' + w.amount + '</div>' +
-        '<span class="pill c-status ' + (w.status === 'pending' ? 'pending' : w.status === 'approved' ? 'approved' : 'rejected') + '">' + (w.status === 'pending' ? '⏳ Pending' : w.status === 'approved' ? '✓ Paid' : '✕ Rejected') + '</span>' + actions + '</div>';
+        '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
     }).join('') || '<div class="empty"><div class="big">💸</div><b>No withdrawal requests.</b>এই ফিল্টারে কোনো উইথড্র রিকোয়েস্ট নেই।</div>';
   }
   window.decideWd = function (id, decision) {
+    if (live.authed) {
+      adminFetch('/admin/withdrawals/' + id + '/decide', { method: 'POST', body: JSON.stringify({ decision: decision }) })
+        .then(function () { loadLiveWithdrawals(); loadLiveHistory(); }).catch(function () {});
+      return;
+    }
     var w = demoWithdrawals.find(function (x) { return x.id === id; });
     if (w) { w.status = decision; renderWithdrawals(); }
   };
@@ -152,10 +274,10 @@
   var histFilter = 'all'; // all | income | withdraw | refer | mission
   var histUser = null; // telegram_id or null = all users
   function histIcon(t) {
-    return ({ ad: '▶', checkin: '🎁', mission: '🎯', refer: '👥', withdraw: '💸' })[t] || '🧾';
+    return ({ ad: '▶', checkin: '🎁', mission: '🎯', refer: '👥', withdraw: '💸', revoke: '−' })[t] || '🧾';
   }
   function histTypeLabel(t) {
-    return ({ ad: 'অ্যাড', checkin: 'চেক-ইন', mission: 'মিশন', refer: 'রেফার', withdraw: 'উইথড্র' })[t] || t;
+    return ({ ad: 'অ্যাড', checkin: 'চেক-ইন', mission: 'মিশন', refer: 'রেফার', withdraw: 'উইথড্র', revoke: 'রিভোক' })[t] || t;
   }
   function histStatusPill(h) {
     if (h.status === 'credited') return '<span class="pill approved">✓ Credited</span>';
@@ -174,7 +296,8 @@
   };
   window.showUserHistory = function (id) {
     histUser = id;
-    var u = demoUsers.find(function (x) { return x.telegram_id === id; });
+    var u = (live.users || demoUsers).find(function (x) { return x.telegram_id === id; });
+    if (live.authed) loadLiveHistory(); // per-user history comes from the server
     var bar = document.getElementById('histUserBar');
     if (bar) {
       bar.style.display = 'block';
@@ -194,19 +317,26 @@
     var body = document.getElementById('histBody');
     if (!body) return;
     var q = (document.getElementById('histSearch').value || '').toLowerCase();
-    var rows = demoHistory.filter(function (h) {
+    var src = live.history || demoHistory;
+    // Server history rows carry no name — look it up from the users list.
+    var nameOf = function (id) {
+      var all = (live.users || []).concat(demoUsers);
+      var u = all.find(function (x) { return String(x.telegram_id) === String(id); });
+      return u ? (u.name || '') : '';
+    };
+    var rows = src.filter(function (h) {
       if (histUser !== null && h.telegram_id !== histUser) return false;
       if (histFilter === 'income' && !(h.amount > 0)) return false;
       if (histFilter === 'withdraw' && h.type !== 'withdraw') return false;
       if (histFilter === 'refer' && h.type !== 'refer') return false;
       if (histFilter === 'mission' && h.type !== 'mission') return false;
-      if (q && !(String(h.telegram_id).includes(q) || (h.name || '').toLowerCase().includes(q))) return false;
+      if (q && !(String(h.telegram_id).includes(q) || ((h.name || nameOf(h.telegram_id)) || '').toLowerCase().includes(q))) return false;
       return true;
     });
     var count = document.getElementById('histCount');
     if (count) {
-      var earned = demoHistory.filter(function (h) { return h.amount > 0; }).reduce(function (a, h) { return a + h.amount; }, 0);
-      var paidOut = demoHistory.filter(function (h) { return h.amount < 0; }).reduce(function (a, h) { return a + Math.abs(h.amount); }, 0);
+      var earned = src.filter(function (h) { return h.amount > 0; }).reduce(function (a, h) { return a + Number(h.amount || 0); }, 0);
+      var paidOut = src.filter(function (h) { return h.amount < 0; }).reduce(function (a, h) { return a + Math.abs(Number(h.amount || 0)); }, 0);
       count.textContent = rows.length + ' টি লেনদেন · মোট আয় ৳' + earned.toFixed(2) + ' · মোট উইথড্র ৳' + paidOut.toFixed(2);
     }
     body.innerHTML = rows.map(function (h) {
@@ -214,7 +344,7 @@
       var sign = h.amount >= 0 ? '+' : '−';
       return '<div class="row-item hist-grid"><div class="row-ic">' + histIcon(h.type) + '</div>' +
         '<div class="row-body c-date"><div class="row-title">🕐 ' + esc(h.date) + '</div></div>' +
-        '<div class="row-body c-name"><div class="row-title">' + esc(h.name) + '</div>' +
+        '<div class="row-body c-name"><div class="row-title">' + esc(h.name || nameOf(h.telegram_id) || 'User') + '</div>' +
         '<div class="row-sub">ID ' + h.telegram_id + '</div></div>' +
         '<div class="c-type"><div class="row-title" style="font-size:13.5px">' + esc(h.label) + '</div>' +
         '<div class="row-sub">' + histTypeLabel(h.type) + '</div></div>' +
@@ -224,21 +354,23 @@
   };
   function renderTasks() {
     var body = document.getElementById('taskBody');
+    var src = live.tasks || demoTasks;
     var count = document.getElementById('taskCount');
-    if (count) count.textContent = demoTasks.length + ' টি টাস্ক';
-    body.innerHTML = demoTasks.map(function (t) {
+    if (count) count.textContent = src.length + ' টি টাস্ক';
+    body.innerHTML = src.map(function (t) {
       var icon = t.kind === 'tg_channel' ? '📣' : '🌐';
       var kind = t.kind === 'tg_channel' ? 'Telegram চ্যানেল' : 'ওয়েব ভিজিট';
       return '<div class="row-item"><div class="row-ic">' + icon + '</div>' +
         '<div class="row-body"><div class="row-title">' + esc(t.title) + '</div>' +
         '<div class="row-sub">' + kind + '</div></div>' +
-        '<div class="row-amt">৳' + t.reward.toFixed(2) + '</div></div>';
+        '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div></div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
   }
   window.saveSettings = function () {
     if (!API_BASE) { msg('settingsMsg', 'Demo mode: settings saved locally only. Connect the server to save to Supabase.'); return; }
-    fetch(API_BASE + '/admin/settings', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-id': ADMIN_ID },
+    if (!live.authed) { msg('settingsMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন সেটিংস বদলাতে পারবে।'); return; }
+    adminFetch('/admin/settings', {
+      method: 'POST',
       body: JSON.stringify({
         reward_per_ad: parseFloat(document.getElementById('sReward').value),
         hourly_limit: parseInt(document.getElementById('sHour').value, 10),
@@ -271,11 +403,44 @@
     }).then(function () { msg('settingsMsg', 'Settings saved to server.'); })
       .catch(function () { msg('settingsMsg', 'Save failed — server unreachable.'); });
   };
-  window.saveNotice = function () { msg('noticeMsg', 'Demo mode: notice saved locally only. Connect the server to publish it.'); };
+  window.saveNotice = function () {
+    if (!API_BASE) { msg('noticeMsg', 'Demo mode: notice saved locally only. Connect the server to publish it.'); return; }
+    if (!live.authed) { msg('noticeMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন নোটিস দিতে পারবে।'); return; }
+    adminFetch('/admin/notices', { method: 'POST', body: JSON.stringify({ body: document.getElementById('noticeText').value }) })
+      .then(function () { msg('noticeMsg', '✅ Notice published — users will see it on Home.'); })
+      .catch(function () { msg('noticeMsg', 'Save failed — server unreachable.'); });
+  };
   window.addTask = function () {
-    demoTasks.push({ title: document.getElementById('taskTitle').value || 'New task', kind: document.getElementById('taskKind').value, reward: parseFloat(document.getElementById('taskReward').value) || 0 });
-    renderTasks();
-    msg('taskMsg', 'Task added (demo). Connect the server to save it to Supabase.');
+    var t = { title: document.getElementById('taskTitle').value || 'New task', kind: document.getElementById('taskKind').value, reward: parseFloat(document.getElementById('taskReward').value) || 0 };
+    var target = (document.getElementById('taskTarget').value || '').trim();
+    if (t.kind === 'tg_channel') t.channel_username = target;
+    else t.url = target;
+    if (!API_BASE || !live.authed) {
+      demoTasks.push(t);
+      renderTasks();
+      msg('taskMsg', 'Task added (demo). Connect the server + log in as admin to save it to Supabase.');
+      return;
+    }
+    adminFetch('/admin/tasks', { method: 'POST', body: JSON.stringify(t) })
+      .then(function () { loadLiveTasks(); msg('taskMsg', '✅ Task saved to server.'); })
+      .catch(function () { msg('taskMsg', 'Save failed — server unreachable.'); });
+  };
+  // ---- Channel leave check (admin) ----
+  // Best-effort: re-checks every completed channel task; if the user left,
+  // the server deducts the ৳1.00 reward. Demo-safe when API_BASE is empty.
+  window.runRevokeCheck = function () {
+    if (!API_BASE) { msg('revokeMsg', 'Demo mode: connect the server to run the leave check.'); return; }
+    if (!live.authed) { msg('revokeMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন এই চেক চালাতে পারবে।'); return; }
+    msg('revokeMsg', '🔍 Checking channel membership for all completed tasks…');
+    adminFetch('/task-revoke-check', { method: 'POST', body: JSON.stringify({}) })
+      .then(function (j) {
+        var n = (j.revoked || []).length;
+        msg('revokeMsg', n > 0
+          ? ('⚠️ ' + n + ' জন ইউজার চ্যানেল ছেড়েছে — তাদের ৳1.00 রিওয়ার্ড কেটে নেওয়া হয়েছে। (' + j.checked + ' টি টাস্ক চেক করা হয়েছে)')
+          : ('✅ কেউ চ্যানেল ছাড়েনি — সব ঠিক আছে। (' + j.checked + ' টি টাস্ক চেক করা হয়েছে)'));
+        loadLiveHistory(); loadLiveUsers();
+      })
+      .catch(function () { msg('revokeMsg', 'Check failed — server unreachable.'); });
   };
 
   // Dashboard (demo numbers; live mode fetches /admin/dashboard)
@@ -286,8 +451,6 @@
       try { dateEl.textContent = '📅 ' + new Date().toLocaleDateString('bn-BD', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); }
       catch (e) { dateEl.textContent = '📅 ' + new Date().toLocaleDateString(); }
     }
-    var mode = document.getElementById('modeLine');
-    if (API_BASE && mode) { mode.innerHTML = '<span class="dot"></span>Connected mode — API: ' + esc(API_BASE); mode.classList.add('live'); }
     document.getElementById('statUsers').textContent = demoUsers.length;
     document.getElementById('statAds').textContent = demoUsers.reduce(function (a, u) { return a + u.total_ads; }, 0);
     document.getElementById('statPending').textContent = demoWithdrawals.filter(function (w) { return w.status === 'pending'; }).length;
@@ -302,14 +465,17 @@
           '<div class="row-amt">' + byCountry[c].ads + ' অ্যাড</div></div>';
       }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
     renderUsers(); renderWithdrawals(); renderTasks(); renderHistory();
-    if (API_BASE) {
-      fetch(API_BASE + '/admin/dashboard', { headers: { 'x-admin-id': ADMIN_ID } })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (d.total_users !== undefined) document.getElementById('statUsers').textContent = d.total_users;
-          if (d.ads_last_24h !== undefined) document.getElementById('statAds').textContent = d.ads_last_24h;
-          if (d.pending_withdrawals !== undefined) document.getElementById('statPending').textContent = d.pending_withdrawals;
-        }).catch(function () { /* stay on demo numbers */ });
+    if (!API_BASE) return; // demo mode: everything above is demo data.
+    // Connected mode: the admin must prove identity with Telegram
+    // initData. Without it the data sections stay hidden behind the
+    // login gate (or the denied state if the user is not the admin).
+    if (adminInitData) {
+      tryAdminLogin();
+    } else {
+      setSectionsVisible(false);
+      var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
+      var mode2 = document.getElementById('modeLine');
+      if (mode2) mode2.textContent = '🔐 Admin login required — Telegram দিয়ে লগইন করুন।';
     }
   }
   init();

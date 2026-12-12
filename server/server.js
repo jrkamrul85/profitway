@@ -2,6 +2,11 @@
  * Endpoints:
  *   GET  /health
  *   POST /verify-channel   — server-side getChatMember check (TG join task)
+ *   POST /task-complete    — server-verified TG channel task: getChatMember
+ *                            + record task_completions + credit ৳1.00 once
+ *   POST /task-revoke-check — re-check channel membership; if a user left
+ *                            after completing the task, deduct the reward
+ *                            (best-effort: only catches leaves when run)
  *   POST /ad-reward        — credit ONLY on verified completion, idempotent
  *   POST /withdraw-request — create a pending withdrawal
  *   POST /me               — profile incl. level + country-gate status
@@ -9,9 +14,13 @@
  *   POST /missions/claim   — claim a mission bonus once (server-verified)
  *   GET  /leaderboard      — weekly top 10 by ads (read-only)
  *   POST /offerwall-reward — Gigapub OfferWall reward, idempotent + capped
- *   GET  /admin/dashboard  — admin stats (requires ADMIN_TELEGRAM_ID header check — see note)
- *   POST /admin/withdrawals/:id/decide — approve / reject
- *   GET/POST /admin/settings, /admin/notices, /admin/tasks — admin controls
+ *   ADMIN (all initData-verified, only ADMIN_TELEGRAM_ID):
+ *   GET  /admin/dashboard, /admin/users, /admin/withdrawals, /admin/history,
+ *        /admin/notices, /admin/tasks
+ *   POST /admin/withdrawals/:id/decide — approve / reject (reject = refund)
+ *   POST /admin/users/:id/ban — ban / unban
+ *   GET/POST /admin/settings — admin controls
+ *   POST /admin/notices, /admin/tasks — create notice / task
  *
  * SECURITY NOTES (read before going live):
  * 1. Never expose SUPABASE_SERVICE_KEY or TELEGRAM_BOT_TOKEN to the client.
@@ -24,9 +33,17 @@
  *    implements the HMAC check; user endpoints reject missing/invalid
  *    initData (400/401). A DEMO_MODE env escape hatch (default OFF) skips
  *    the check for local testing only — never enable it in production.
- * 4. Admin endpoints here use a simple ADMIN_TELEGRAM_ID check as a
- *    placeholder; put the admin panel behind Supabase Auth / a real
- *    admin login before production.
+ * 4. ADMIN AUTH (2026-12-11, live-server prep): every /admin/* endpoint
+ *    now verifies Telegram initData with the SAME HMAC as user endpoints
+ *    (verifyInitData) and requires the initData user id to equal
+ *    ADMIN_TELEGRAM_ID (5058201527). The old spoofable `x-admin-id`
+ *    header check is GONE. The admin panel sends initData from either
+ *    Telegram WebApp (opened inside Telegram) or the Telegram Login
+ *    Widget (opened in a browser — requires /setdomain in BotFather for
+ *    the admin page's domain). Anyone else gets 403 + a "only admin"
+ *    denied state in the panel. The Telegram ID alone is not a secret;
+ *    the HMAC signature is what proves identity, and only Telegram can
+ *    produce a valid signature for that user id.
  * 5. COUNTRY GATE (2026-12-11): target users are FOREIGN ONLY. VPN is
  *    ALLOWED (vpn_block is OFF everywhere). bd_allowed (default false)
  *    is the admin toggle: while OFF, users detected in Bangladesh get
@@ -119,8 +136,47 @@ function initDataError(req, telegramId) {
   }
   return null;
 }
-function isAdmin(req) {
-  return ADMIN_ID && req.headers['x-admin-id'] === ADMIN_ID;
+function isUniqueViolation(err) {
+  return !!err && (err.code === '23505' || /duplicate key/i.test(String(err.message || '')));
+}
+
+// ---- Admin auth: Telegram initData HMAC + user id must equal ADMIN_ID ----
+// initData arrives as req.body.initData (POST) or the
+// `x-telegram-init-data` header (GET, or POST from the admin panel).
+// The same verifyInitData() HMAC check is used as for user endpoints, so
+// only Telegram can produce a valid signature for that user id. The old
+// `x-admin-id` header check was spoofable by anyone who knew the id and
+// is deliberately NOT accepted anymore.
+function adminAuth(req) {
+  if (DEMO_MODE) return null;
+  const initData = (req.body && req.body.initData) || req.headers['x-telegram-init-data'] || '';
+  if (!initData) return { status: 400, error: 'initData required (log in with Telegram first)' };
+  if (!verifyInitData(initData)) return { status: 401, error: 'invalid initData' };
+  const adminUserId = initDataUserId(initData);
+  if (!ADMIN_ID || adminUserId === null || String(adminUserId) !== String(ADMIN_ID)) {
+    return { status: 403, error: 'admin only' };
+  }
+  return null;
+}
+// ---- Telegram Bot API: getChatMember ----
+// Returns { ok, status } where status is one of member/administrator/
+// creator/left/kicked/restricted. A user who only SENT a join request to
+// a private channel is NOT a member: getChatMember reports them as
+// "left", so they fail the member/administrator/creator check below.
+async function tgGetChatMember(chatId, userId) {
+  if (!BOT_TOKEN) return { ok: false, status: 'error', detail: 'BOT_TOKEN not configured' };
+  try {
+    const url = 'https://api.telegram.org/bot' + BOT_TOKEN + '/getChatMember?chat_id=' + encodeURIComponent(chatId) + '&user_id=' + encodeURIComponent(userId);
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!j.ok) return { ok: false, status: 'error', detail: j.description || 'getChatMember failed' };
+    return { ok: true, status: j.result && j.result.status };
+  } catch (e) {
+    return { ok: false, status: 'error', detail: String(e && e.message || e) };
+  }
+}
+function isMemberStatus(status) {
+  return ['member', 'administrator', 'creator'].includes(status);
 }
 
 // ---- Levels (badge + name only, NO extra payout) ----
@@ -215,17 +271,122 @@ app.post('/verify-channel', async (req, res) => {
   if (!BOT_TOKEN) return res.status(500).json({ joined: false, error: 'BOT_TOKEN not configured' });
   const chatId = CHANNEL_ID || channel;
   if (!chatId) return res.status(500).json({ joined: false, error: 'channel not configured' });
-  try {
-    const url = 'https://api.telegram.org/bot' + BOT_TOKEN + '/getChatMember?chat_id=' + encodeURIComponent(chatId) + '&user_id=' + encodeURIComponent(telegram_id);
-    const r = await fetch(url);
-    const j = await r.json();
-    if (!j.ok) return res.json({ joined: false, status: 'error', detail: j.description || 'getChatMember failed' });
-    const status = j.result && j.result.status;
-    const joined = ['member', 'administrator', 'creator'].includes(status);
-    return res.json({ joined, status });
-  } catch (e) {
-    return res.status(500).json({ joined: false, error: String(e && e.message || e) });
+  const m = await tgGetChatMember(chatId, telegram_id);
+  if (!m.ok) return res.json({ joined: false, status: 'error', detail: m.detail });
+  // ONLY member/administrator/creator passes. A join request alone is
+  // NOT membership (Telegram reports such a user as "left"), so Verify
+  // without actually joining always fails here — by design.
+  return res.json({ joined: isMemberStatus(m.status), status: m.status });
+});
+
+// ---- 1b. TG channel task — server-verified completion + credit ----
+// POST { telegram_id, channel, initData } -> { ok, credited, balance, joined, status }
+// The client must NEVER credit this task itself (it used to). The server:
+//  1. checks getChatMember (same rule as /verify-channel),
+//  2. finds (or auto-provisions) the active tg_channel task for the channel,
+//  3. inserts task_completions once — unique (telegram_id, task_id) makes a
+//     second completion a duplicate, never a second ৳1.00,
+//  4. credits the task reward to the user's balance.
+// A user who only sent a join request fails step 1 (status "left").
+app.post('/task-complete', async (req, res) => {
+  const { telegram_id, channel } = req.body || {};
+  if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
+  const authErr = initDataError(req, telegram_id);
+  if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
+  const chatId = CHANNEL_ID || channel;
+  if (!chatId) return res.status(500).json({ ok: false, error: 'channel not configured' });
+  const m = await tgGetChatMember(chatId, telegram_id);
+  if (!m.ok) return res.json({ ok: false, joined: false, status: 'error', detail: m.detail });
+  if (!isMemberStatus(m.status)) return res.json({ ok: false, joined: false, status: m.status, error: 'not a channel member yet — join the channel first' });
+  const settings = await getSettings();
+  const user = await getOrCreateUser(telegram_id, null, req);
+  if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
+  if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
+  if (countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  // Find the active tg_channel task for this channel; auto-provision the
+  // canonical one (৳1.00) if the admin has not created it yet.
+  let task = null;
+  const found = await supabase.from('tasks').select('*').eq('kind', 'tg_channel').eq('active', true).order('id', { ascending: true }).limit(10);
+  for (const t of found.data || []) {
+    if (String(t.channel_id || '') === String(chatId) || (t.channel_username && channel && String(t.channel_username).replace('@', '') === String(channel).replace('@', ''))) { task = t; break; }
   }
+  if (!task && found.data && found.data.length) task = found.data[0];
+  if (!task) {
+    const created = await supabase.from('tasks').insert({
+      kind: 'tg_channel', title: 'Join Telegram Channel',
+      channel_username: channel || null, channel_id: String(chatId),
+      reward: 1.00, active: true
+    }).select().single();
+    if (created.error) return res.status(500).json({ ok: false, error: created.error.message });
+    task = created.data;
+  }
+  const ins = await supabase.from('task_completions').insert({
+    telegram_id, task_id: task.id, reward: Number(task.reward || 1.00), status: 'credited'
+  }).select().single();
+  if (ins.error) {
+    if (isUniqueViolation(ins.error)) return res.json({ ok: true, credited: false, duplicate: true, joined: true, status: m.status, balance: Number(user.balance || 0) });
+    return res.status(500).json({ ok: false, error: ins.error.message });
+  }
+  const newBalance = Math.round((Number(user.balance || 0) + Number(task.reward || 1.00)) * 100) / 100;
+  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+  return res.json({ ok: true, credited: true, reward: Number(task.reward || 1.00), balance: newBalance, joined: true, status: m.status });
+});
+
+// ---- 1c. Channel LEAVE check — deduct the task reward if they left ----
+// POST { telegram_id?, initData } -> { checked, revoked: [{telegram_id, task_id, amount}] }
+// BEST-EFFORT by design: Telegram sends no "user left" push to this server,
+// so a leave is only caught when this check runs — the user pressing Verify
+// again, or the admin running the check from the admin panel (Tasks tab).
+// It never runs by itself on a timer (no cron exists yet — see README).
+// Modes: (a) a user calls it with their own telegram_id (self-check);
+// (b) the admin calls it with NO telegram_id -> it checks every user with
+// a credited tg_channel completion (max 100 completions per run).
+// For each completion whose getChatMember status is now left/kicked: the
+// ৳1.00 reward is deducted (balance never below ৳0), the completion is
+// marked revoked, and a negative ledger row is written to `transactions`
+// (see supabase/migration_revoke.sql).
+app.post('/task-revoke-check', async (req, res) => {
+  const { telegram_id } = req.body || {};
+  let ids = null;
+  if (telegram_id) {
+    const authErr = initDataError(req, telegram_id);
+    if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
+    ids = [telegram_id];
+  } else {
+    const aErr = adminAuth(req);
+    if (aErr) return res.status(aErr.status).json({ ok: false, error: aErr.error });
+  }
+  let q = supabase.from('task_completions').select('telegram_id, task_id, reward, status').eq('status', 'credited').limit(100);
+  if (ids) q = q.eq('telegram_id', ids[0]);
+  const { data: completions, error } = await q;
+  if (error) return res.status(500).json({ ok: false, error: error.message });
+  // Only tg_channel tasks can be revoked by leaving; join with tasks.
+  const taskIds = [...new Set((completions || []).map(c => c.task_id))];
+  let tgTasks = {}; // task_id -> { channel_id }
+  if (taskIds.length) {
+    const { data: tasks } = await supabase.from('tasks').select('id, kind, channel_id, channel_username').in('id', taskIds);
+    for (const t of tasks || []) if (t.kind === 'tg_channel') tgTasks[t.id] = t;
+  }
+  const revoked = [];
+  for (const c of completions || []) {
+    if (!tgTasks[c.task_id]) continue;
+    const m = await tgGetChatMember(tgTasks[c.task_id].channel_id || CHANNEL_ID || '', c.telegram_id);
+    if (!m.ok) continue; // API error: skip, do not punish the user.
+    if (m.status === 'left' || m.status === 'kicked') {
+      const amount = Number(c.reward || 1.00);
+      const u = await supabase.from('users').select('balance').eq('telegram_id', c.telegram_id).single();
+      if (!u.data) continue;
+      const newBalance = Math.max(0, Math.round((Number(u.data.balance || 0) - amount) * 100) / 100);
+      await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', c.telegram_id);
+      await supabase.from('task_completions').update({ status: 'revoked', revoked_at: new Date().toISOString() }).eq('telegram_id', c.telegram_id).eq('task_id', c.task_id);
+      await supabase.from('transactions').insert({
+        telegram_id: c.telegram_id, kind: 'task_revoke', amount: -amount,
+        label: 'Channel leave — task reward revoked', status: 'revoked', ref_id: c.task_id
+      });
+      revoked.push({ telegram_id: c.telegram_id, task_id: c.task_id, amount });
+    }
+  }
+  return res.json({ ok: true, checked: (completions || []).length, revoked });
 });
 
 // ---- 2. Ad reward (idempotent, limits enforced) ----
@@ -254,7 +415,13 @@ app.post('/ad-reward', async (req, res) => {
 
   const credit = Number(amount) || Number(settings.reward_per_ad);
   const ev = await supabase.from('ad_events').insert({ telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' });
-  if (ev.error) return res.status(500).json({ credited: false, error: ev.error.message });
+  // Race safety: two identical requests in flight can both pass the
+  // pre-check above; the DB unique constraint on reward_id then rejects
+  // the second insert — that is a DUPLICATE, not a 500.
+  if (ev.error) {
+    if (isUniqueViolation(ev.error)) return res.json({ credited: false, duplicate: true });
+    return res.status(500).json({ credited: false, error: ev.error.message });
+  }
   const newBalance = Number(user.balance || 0) + credit;
   const newTotal = (user.total_ads || 0) + 1;
   await supabase.from('users').update({ balance: newBalance, total_ads: newTotal, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
@@ -290,8 +457,11 @@ app.post('/withdraw-request', async (req, res) => {
   if (countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
   const ins = await supabase.from('withdrawals').insert({ telegram_id, amount, method, account, status: 'pending' }).select().single();
   if (ins.error) return res.status(500).json({ ok: false, error: ins.error.message });
-  await supabase.from('users').update({ balance: Number(user.balance) - Number(amount) }).eq('telegram_id', telegram_id);
-  return res.json({ ok: true, withdrawal: ins.data });
+  const newBalance = Math.round((Number(user.balance) - Number(amount)) * 100) / 100;
+  await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', telegram_id);
+  // Return the new balance so the Mini App can sync to it instead of
+  // deducting locally a second time (that was a double-deduct bug).
+  return res.json({ ok: true, withdrawal: ins.data, balance: newBalance });
 });
 
 // ---- 4. Profile / level / country gate status ----
@@ -427,22 +597,127 @@ app.post('/offerwall-reward', async (req, res) => {
   const credit = Math.max(0, Math.min(Number(amount) || 0, cap));
   if (credit <= 0) return res.status(400).json({ credited: false, error: 'invalid amount' });
   const ins = await supabase.from('offerwall_rewards').insert({ telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' });
-  if (ins.error) return res.status(500).json({ credited: false, error: ins.error.message });
+  if (ins.error) {
+    if (isUniqueViolation(ins.error)) return res.json({ credited: false, duplicate: true });
+    return res.status(500).json({ credited: false, error: ins.error.message });
+  }
   const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
   return res.json({ credited: true, amount: credit, balance: newBalance });
 });
 
-// ---- 8. Admin ----
+// ---- 8. Admin (initData-verified, ADMIN_TELEGRAM_ID only — see adminAuth) ----
 app.get('/admin/dashboard', async (req, res) => {
-  if (!isAdmin(req)) return res.status(403).json({ error: 'admin only' });
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const users = await supabase.from('users').select('telegram_id', { count: 'exact', head: true });
   const pending = await supabase.from('withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'pending');
   const ads = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString());
   return res.json({ total_users: users.count || 0, pending_withdrawals: pending.count || 0, ads_last_24h: ads.count || 0 });
 });
+// Users list (search by Telegram ID / name / username). Was demo-only in
+// the admin panel before this endpoint existed.
+app.get('/admin/users', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const q = String(req.query.search || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  let query = supabase.from('users').select('telegram_id, name, username, country, balance, total_ads, banned, created_at').order('created_at', { ascending: false }).limit(limit);
+  if (q) {
+    if (/^\d+$/.test(q)) query = query.eq('telegram_id', Number(q));
+    else query = query.or('name.ilike.%' + q + '%,username.ilike.%' + q + '%');
+  }
+  const { data, error } = await query;
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ users: data || [] });
+});
+app.post('/admin/users/:id/ban', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const banned = !!(req.body && req.body.banned);
+  const upd = await supabase.from('users').update({ banned }).eq('telegram_id', req.params.id).select('telegram_id, banned').single();
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  return res.json({ ok: true, user: upd.data });
+});
+// Withdrawals list (optional ?status=pending|approved|rejected|paid).
+app.get('/admin/withdrawals', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const status = String(req.query.status || '');
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  let query = supabase.from('withdrawals').select('*').order('created_at', { ascending: false }).limit(limit);
+  if (status) query = query.eq('status', status);
+  const { data, error } = await query;
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ withdrawals: data || [] });
+});
+// Full transaction history for the admin History tab: ad rewards,
+// check-ins, missions, OfferWall and withdrawals merged, newest first.
+// Optional ?telegram_id= (per-user view) and ?type=ad|checkin|mission|
+// offerwall|withdraw. Was demo-only in the panel before this endpoint.
+app.get('/admin/history', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const tid = req.query.telegram_id ? Number(req.query.telegram_id) : null;
+  const type = String(req.query.type || '');
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const rows = [];
+  async function pull(table, map) {
+    let q = supabase.from(table).select('*').order('created_at', { ascending: false }).limit(limit);
+    if (tid) q = q.eq('telegram_id', tid);
+    const { data } = await q;
+    for (const r of data || []) rows.push(map(r));
+  }
+  if (!type || type === 'ad') await pull('ad_events', r => ({ type: 'ad', label: 'অ্যাড রিওয়ার্ড', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'credited', date: r.created_at }));
+  if (!type || type === 'checkin') await pull('checkins', r => ({ type: 'checkin', label: 'ডেইলি চেক-ইন', telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: 'credited', date: r.created_at }));
+  if (!type || type === 'mission') await pull('mission_claims', r => ({ type: 'mission', label: 'মিশন — ' + r.mission_key, telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: 'credited', date: r.created_at }));
+  if (!type || type === 'offerwall') await pull('offerwall_rewards', r => ({ type: 'ad', label: 'OfferWall', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'credited', date: r.created_at }));
+  if (!type || type === 'withdraw') await pull('withdrawals', r => ({ type: 'withdraw', label: 'উইথড্র — ' + (r.method || ''), telegram_id: r.telegram_id, amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at }));
+  if (!type || type === 'revoke') await pull('transactions', r => ({ type: 'revoke', label: r.label || 'Revoked', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'revoked', date: r.created_at }));
+  rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return res.json({ history: rows.slice(0, limit) });
+});
+// Notices: list + create (the Mini App home notice reads the latest active one).
+app.get('/admin/notices', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const { data, error } = await supabase.from('notices').select('*').order('created_at', { ascending: false }).limit(20);
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ notices: data || [] });
+});
+app.post('/admin/notices', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const { title, body } = req.body || {};
+  if (!body) return res.status(400).json({ error: 'body required' });
+  const ins = await supabase.from('notices').insert({ title: title || null, body, active: true }).select().single();
+  if (ins.error) return res.status(500).json({ error: ins.error.message });
+  return res.json({ ok: true, notice: ins.data });
+});
+// Tasks: list + create (kind tg_channel | web_visit).
+app.get('/admin/tasks', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const { data, error } = await supabase.from('tasks').select('*').order('created_at', { ascending: false }).limit(50);
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ tasks: data || [] });
+});
+app.post('/admin/tasks', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const { kind, title, channel_username, channel_id, url, reward } = req.body || {};
+  if (!kind || !title) return res.status(400).json({ error: 'kind and title required' });
+  const ins = await supabase.from('tasks').insert({
+    kind, title, channel_username: channel_username || null,
+    channel_id: channel_id || null, url: url || null,
+    reward: Number(reward) || 0, active: true
+  }).select().single();
+  if (ins.error) return res.status(500).json({ error: ins.error.message });
+  return res.json({ ok: true, task: ins.data });
+});
 app.post('/admin/withdrawals/:id/decide', async (req, res) => {
-  if (!isAdmin(req)) return res.status(403).json({ error: 'admin only' });
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const { decision, note } = req.body || {};
   if (!['approved', 'rejected', 'paid'].includes(decision)) return res.status(400).json({ error: 'decision must be approved|rejected|paid' });
   const upd = await supabase.from('withdrawals').update({ status: decision, admin_note: note || null, decided_at: new Date().toISOString() }).eq('id', req.params.id).select().single();
@@ -455,11 +730,13 @@ app.post('/admin/withdrawals/:id/decide', async (req, res) => {
   return res.json({ ok: true, withdrawal: upd.data });
 });
 app.get('/admin/settings', async (req, res) => {
-  if (!isAdmin(req)) return res.status(403).json({ error: 'admin only' });
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   return res.json(await getSettings());
 });
 app.post('/admin/settings', async (req, res) => {
-  if (!isAdmin(req)) return res.status(403).json({ error: 'admin only' });
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
@@ -475,5 +752,7 @@ if (require.main === module) {
 module.exports = app;
 module.exports.verifyInitData = verifyInitData;
 module.exports.initDataError = initDataError;
+module.exports.adminAuth = adminAuth;
+module.exports.isMemberStatus = isMemberStatus;
 module.exports.levelFor = levelFor;
 module.exports.DEMO_MODE = DEMO_MODE;
