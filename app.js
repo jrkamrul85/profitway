@@ -188,7 +188,7 @@
     var lb = document.getElementById('levelBadge'); if (lb) lb.textContent = 'লেভেল ' + lvl.level + ' · ' + lvl.name;
     var pl = document.getElementById('profileLevel'); if (pl) pl.textContent = 'লেভেল ' + lvl.level + ' · ' + lvl.name;
     var refLink = document.getElementById('refLink');
-    if (refLink) refLink.value = 'https://t.me/ProfitWayBD_Bot?start=' + (u.id || 'REF');
+    if (refLink) refLink.value = 'https://t.me/ProfitWayBD_Bot?startapp=' + (u.id || 'REF');
     var rt = document.getElementById('refTotal'); if (rt) rt.textContent = state.refCount;
     var rv = document.getElementById('refVerified'); if (rv) rv.textContent = state.refVerified;
     var re = document.getElementById('refEarned'); if (re) re.textContent = fmt(state.refEarned);
@@ -305,7 +305,9 @@
   // Fetch profile (level + gate status) once when connected.
   function loadMe() {
     if (!CFG.apiBase) return;
-    apiPost('/me', {}).then(function (res) {
+    var startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
+    var refBy = /^\d+$/.test(startParam) ? Number(startParam) : null;
+    apiPost('/me', refBy ? { referred_by: refBy } : {}).then(function (res) {
       var b = res.body || {};
       if (b.country) state.country = b.country;
       if (b.level) state.level = b.level;

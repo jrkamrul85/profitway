@@ -541,12 +541,25 @@ app.post('/withdraw-request', async (req, res) => {
 // ---- 4. Profile / level / country gate status ----
 // POST { telegram_id, initData } -> profile incl. level + whether BD gate blocks this user
 app.post('/me', async (req, res) => {
-  const { telegram_id } = req.body || {};
+  const { telegram_id, referred_by } = req.body || {};
   if (!telegram_id) return res.status(400).json({ error: 'telegram_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ error: authErr.error });
   const settings = await getSettings();
-  const user = await getOrCreateUser(telegram_id, null, req);
+  // Referral: only on first creation, never self-referral, referrer must exist.
+  let extra = null;
+  const refId = Number(referred_by);
+  if (refId && refId !== Number(telegram_id)) {
+    const { data: existing } = await supabase.from('users').select('telegram_id').eq('telegram_id', telegram_id).single();
+    if (!existing) {
+      const { data: referrer } = await supabase.from('users').select('telegram_id').eq('telegram_id', refId).single();
+      if (referrer) extra = { referred_by: refId };
+    }
+  }
+  const user = await getOrCreateUser(telegram_id, extra, req);
+  if (user && extra && Number(user.referred_by) === refId) {
+    await supabase.from('referrals').insert({ referrer_id: refId, referred_id: telegram_id }).then(function () {}, function () {});
+  }
   if (!user) return res.status(500).json({ error: 'user lookup failed' });
   const level = settings.levels_enabled ? levelFor(user.total_ads || 0) : LEVEL_THRESHOLDS[0];
   return res.json({
