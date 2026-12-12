@@ -104,14 +104,22 @@
   }
 
   // ---- screens (each screen feels like its own page) ----
-  var currentScreen = 'home', lastScreen = 'home', goingBack = false;
+  // Flat navigation: one simple stack, no nested loops.
+  // Bottom-nav tabs reset the stack; back always returns to the
+  // screen you came from (e.g. Profile item -> back -> Profile).
+  var currentScreen = 'home', navStack = ['home'];
   window.goBack = function () {
-    goingBack = true;
-    showScreen(lastScreen && lastScreen !== currentScreen ? lastScreen : 'home');
+    if (navStack.length > 1) navStack.pop();
+    renderScreen(navStack[navStack.length - 1] || 'home');
   };
+  window.showTab = function (name) { navStack = [name]; renderScreen(name); };
   window.showScreen = function (name) {
-    if (!goingBack && name !== currentScreen) lastScreen = currentScreen;
-    goingBack = false;
+    var i = navStack.indexOf(name);
+    if (i >= 0) navStack = navStack.slice(0, i + 1); // already open: go back to it, never nest
+    else navStack.push(name);
+    renderScreen(name);
+  };
+  function renderScreen(name) {
     currentScreen = name;
     document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
     var el = document.getElementById('screen-' + name);
@@ -130,7 +138,7 @@
     if (name === 'missions') loadMissions();
     if (name === 'leaderboard') loadLeaderboard();
     if (name === 'offerwall') maybeShowOfferwall();
-  };
+  }
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
   var THEMES = ['red', 'green', 'blue', 'pink'];

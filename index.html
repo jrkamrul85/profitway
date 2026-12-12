@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=36">
+    <link rel="stylesheet" href="styles.css?v=37">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=36"></script>
+    <script src="config.js?v=37"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -117,7 +117,7 @@
                     <span class="menu-icon">🎁</span>
                     <span>OfferWall</span><small class="menu-sub">কাজ শেষে বড় রিওয়ার্ড</small>
                 </button>
-                <button type="button" class="menu-item" onclick="showScreen('settings')">
+                <button type="button" class="menu-item" onclick="showScreen('support')">
                     <span class="menu-icon">💬</span>
                     <span>সাপোর্ট</span><small class="menu-sub">FAQ ও সাহায্য</small>
                 </button>
@@ -492,7 +492,7 @@
 
             <div class="sec-label">⚙️ অন্যান্য</div>
             <div class="menu-list">
-                <button type="button" class="ml" onclick="showScreen('settings')"><span class="mi2">💬</span>সাপোর্ট ও FAQ<span class="chev">›</span></button>
+                <button type="button" class="ml" onclick="showScreen('support')"><span class="mi2">💬</span>সাপোর্ট ও FAQ<span class="chev">›</span></button>
                 <button type="button" class="ml" onclick="showScreen('settings')"><span class="mi2">⚙️</span>সেটিংস<span class="chev">›</span></button>
             </div>
 
@@ -508,38 +508,12 @@
             <button type="button" class="claim-btn ghost" style="width:100%;margin-top:12px;" onclick="showScreen('home')">হোমে ফিরুন</button>
         </section>
 
-        <section class="screen" id="screen-settings">
+
+        <section class="screen" id="screen-support">
             <div class="page-head">
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
-                <div><div class="page-title">সেটিংস</div><small class="page-sub">ভাষা, অ্যাকাউন্ট ও আইনি তথ্য</small></div>
+                <div><div class="page-title">সাপোর্ট ও FAQ</div><small class="page-sub">সাহায্য ও সাধারণ প্রশ্ন</small></div>
             </div>
-
-            <div class="settings-profile" onclick="showScreen('profile')">
-                <div class="avatar settings-avatar" id="settingsAvatar">P</div>
-                <div class="settings-profile-txt">
-                    <b id="settingsName">Guest</b>
-                    <small>ব্যালেন্স ৳<span id="settingsBalance">0.00</span> · প্রোফাইল দেখুন</small>
-                </div>
-                <span class="chev">›</span>
-            </div>
-
-            <div class="mini-label">👤 অ্যাকাউন্ট</div>
-            <div class="menu-list">
-                <button type="button" class="ml" onclick="showScreen('profile')"><span class="mi2">👤</span>আমার প্রোফাইল<span class="chev">›</span></button>
-                <button type="button" class="ml" onclick="showScreen('profile')"><span class="mi2">🔗</span>লিংক করা অ্যাকাউন্ট · Telegram + ফোন<span class="chev">›</span></button>
-                <button type="button" class="ml"><span class="mi2">🌐</span>ভাষা · বাংলা<span class="chev">›</span></button>
-                <button type="button" class="ml" onclick="showScreen('notif')"><span class="mi2">🔔</span>নোটিফিকেশন · চালু<span class="chev">›</span></button>
-            </div>
-
-            <div class="mini-label">🎨 অ্যাপ থিম · <span id="settingsThemeName">লাল</span></div>
-            <div class="theme-grid">
-                <button type="button" class="theme-opt" data-theme-pick="red"><span class="dot" style="background:#dc2626"></span>Red</button>
-                <button type="button" class="theme-opt" data-theme-pick="green"><span class="dot" style="background:#16a34a"></span>Green</button>
-                <button type="button" class="theme-opt" data-theme-pick="blue"><span class="dot" style="background:#2563eb"></span>Blue</button>
-                <button type="button" class="theme-opt" data-theme-pick="pink"><span class="dot" style="background:#db2777"></span>Pink</button>
-            </div>
-
-            <div class="mini-label">সাপোর্ট</div>
             <div class="support-card">
                 <div class="support-head">
                     <span class="support-ic">💬</span>
@@ -564,6 +538,20 @@
                     <details><summary>⚡ আয় বাড়ানোর সেরা উপায় কী?</summary><p>প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন, মিশন বোনাস নিন, আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈</p></details>
                 </div>
             </div>
+        </section>
+
+        <section class="screen" id="screen-settings">
+            <div class="page-head">
+                <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
+                <div><div class="page-title">সেটিংস</div><small class="page-sub">ভাষা, নোটিফিকেশন ও আইনি তথ্য</small></div>
+            </div>
+
+            <div class="mini-label">⚙️ সাধারণ</div>
+            <div class="menu-list">
+                <button type="button" class="ml"><span class="mi2">🌐</span>ভাষা · বাংলা<span class="chev">›</span></button>
+                <button type="button" class="ml" onclick="showScreen('notif')"><span class="mi2">🔔</span>নোটিফিকেশন · চালু<span class="chev">›</span></button>
+            </div>
+
             <button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" onclick="showScreen('home')">হোমে ফিরুন</button>
 
             <div class="mini-label">আইনি</div>
@@ -583,23 +571,23 @@
     </div>
 
     <nav class="bottom">
-        <button type="button" class="active" onclick="showScreen('home')" data-screen="home">
+        <button type="button" class="active" onclick="showTab('home')" data-screen="home">
             <span>🏠</span>হোম
         </button>
-        <button type="button" onclick="showScreen('earn')" data-screen="earn">
+        <button type="button" onclick="showTab('earn')" data-screen="earn">
             <span>🎬</span>আর্ন
         </button>
-        <button type="button" onclick="showScreen('refer')" data-screen="refer">
+        <button type="button" onclick="showTab('refer')" data-screen="refer">
             <span>👥</span>রেফার
         </button>
-        <button type="button" onclick="showScreen('withdraw')" data-screen="withdraw">
+        <button type="button" onclick="showTab('withdraw')" data-screen="withdraw">
             <span>💸</span>উইথড্র
         </button>
-        <button type="button" onclick="showScreen('profile')" data-screen="profile">
+        <button type="button" onclick="showTab('profile')" data-screen="profile">
             <span>👤</span>প্রোফাইল
         </button>
     </nav>
 
-    <script src="app.js?v=36"></script>
+    <script src="app.js?v=37"></script>
 </body>
 </html>
