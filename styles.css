@@ -1416,3 +1416,16 @@ nav.bottom button.active span{
 .ref-card>* ,.balance-card>*{position:relative;z-index:1}
 .ref-card b,.ref-card p,.ref-card small{color:#fff}
 .bonus-card{background:linear-gradient(180deg,#fffaf0,#fff3d6);border:1px dashed #e7b93c}
+
+/* ---- unique payment logo icons (2026-12-12) ---- */
+.method-icon{position:relative;overflow:hidden;width:48px;height:48px;border-radius:14px;box-shadow:0 6px 14px rgba(13,27,42,.22),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 10px rgba(0,0,0,.14)}
+.method-icon::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.38),rgba(255,255,255,0) 46%);pointer-events:none}
+.method-icon svg{width:34px;height:34px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.22))}
+.mi-bkash{background:linear-gradient(145deg,#ff4d94,#e2136e 55%,#a30d4f)}
+.mi-nagad{background:linear-gradient(145deg,#ffb03a,#f6921e 55%,#d96c06)}
+.mi-rocket{background:linear-gradient(145deg,#b45fc0,#8c3494 55%,#5e1f66)}
+.mi-recharge{background:linear-gradient(145deg,#2dd4bf,#0d9488 55%,#07665d)}
+.mi-binance{background:linear-gradient(145deg,#ffe066,#f0b90b 55%,#c99300)}
+.mi-more{background:linear-gradient(145deg,#f8fafc,#e5e7eb)}
+.method.selected .method-icon{transform:scale(1.06);box-shadow:0 8px 18px rgba(13,27,42,.28),0 0 0 3px var(--brand-soft),inset 0 1px 0 rgba(255,255,255,.55)}
+.method-icon{transition:transform .18s ease,box-shadow .18s ease}
