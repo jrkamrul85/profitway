@@ -108,10 +108,8 @@ function verifyInitData(initData) {
   const hash = params.get('hash');
   if (!hash) return false;
   params.delete('hash');
-  // Newer Telegram clients add a `signature` field (Ed25519, for third-party
-  // validation). It must be excluded from the bot-token HMAC data-check
-  // string, otherwise every validation fails with "invalid initData".
-  params.delete('signature');
+  // NOTE: the `signature` field STAYS in the data-check string — verified
+  // live 2026-12-12 (match_with_signature=true, without=false).
   const pairs = [];
   for (const [key, value] of params) pairs.push(key + '=' + value);
   pairs.sort();
@@ -257,7 +255,7 @@ function missionDefs(settings) {
 }
 
 app.get('/health', (req, res) => res.json({
-  ok: true, app: 'ProfitWay', version: 'hmac-fix-2', time: new Date().toISOString(),
+  ok: true, app: 'ProfitWay', version: 'hmac-fix-3', time: new Date().toISOString(),
   // Safe diagnostics only — never the secret values themselves.
   bot_token_format_ok: /^\d+:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN || ''),
   bot_id_matches: (BOT_TOKEN || '').split(':')[0] === '9134686155',
