@@ -287,7 +287,8 @@ function missionDefs(settings) {
   ];
 }
 
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'broadcast-1', time: new Date().toISOString() }));
+app.get('/ping', (req, res) => res.json({ ok: true }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'ad-speed-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -640,20 +641,22 @@ app.post('/ad-reward', async (req, res) => {
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
   if (settings.gigapub_enabled === false) return res.status(403).json({ credited: false, error: 'ads disabled by admin' });
+  // Fast path: all independent reads in parallel (was 6 serial round trips).
+  const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [existing, user, h, d, lastAd] = await Promise.all([
+    supabase.from('ad_events').select('id').eq('reward_id', reward_id).single(),
+    getOrCreateUser(telegram_id, null, req),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', hourAgo),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayAgo),
+    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(1)
+  ]);
   // Idempotency: same reward_id twice = no double credit.
-  const existing = await supabase.from('ad_events').select('id').eq('reward_id', reward_id).single();
   if (existing.data) return res.json({ credited: false, duplicate: true });
-  const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   // Country gate: foreign-only while bd_allowed is OFF.
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  // Hourly / daily limits (server-side, from ad_events in the last hour/day).
-  const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
-  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const h = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', hourAgo);
-  const d = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayAgo);
-  const lastAd = await supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(1);
   if (lastAd.data && lastAd.data.length && Date.now() - new Date(lastAd.data[0].created_at).getTime() < 1000) {
     return res.status(429).json({ credited: false, error: 'too fast — wait 1 second between ads' });
   }
@@ -672,21 +675,23 @@ app.post('/ad-reward', async (req, res) => {
   }
   const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
   const newTotal = (user.total_ads || 0) + 1;
-  await supabase.from('users').update({ balance: newBalance, total_ads: newTotal, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-
   // Referral: 5% to referrer ONLY after this user reaches 100 total ads.
-  if (user.referred_by && newTotal >= settings.referral_verify_ads) {
-    const ref = await supabase.from('referrals').select('*').eq('referred_id', telegram_id).single();
-    if (ref.data) {
-      const commission = Math.round(credit * Number(settings.referral_percent) / 100 * 10000) / 10000;
-      const refUser = await supabase.from('users').select('balance, referral_earned').eq('telegram_id', user.referred_by).single();
-      if (refUser.data) {
-        await supabase.from('users').update({
+  const wantRef = !!(user.referred_by && newTotal >= settings.referral_verify_ads);
+  const [, ref] = await Promise.all([
+    supabase.from('users').update({ balance: newBalance, total_ads: newTotal, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id),
+    wantRef ? supabase.from('referrals').select('*').eq('referred_id', telegram_id).single() : Promise.resolve({ data: null })
+  ]);
+  if (wantRef && ref.data) {
+    const commission = Math.round(credit * Number(settings.referral_percent) / 100 * 10000) / 10000;
+    const refUser = await supabase.from('users').select('balance, referral_earned').eq('telegram_id', user.referred_by).single();
+    if (refUser.data) {
+      await Promise.all([
+        supabase.from('users').update({
           balance: Math.round((Number(refUser.data.balance || 0) + commission) * 10000) / 10000,
           referral_earned: Math.round((Number(refUser.data.referral_earned || 0) + commission) * 10000) / 10000
-        }).eq('telegram_id', user.referred_by);
-        await supabase.from('referrals').update({ verified: true, referred_ads: newTotal, commission_earned: Number(ref.data.commission_earned || 0) + commission }).eq('id', ref.data.id);
-      }
+        }).eq('telegram_id', user.referred_by),
+        supabase.from('referrals').update({ verified: true, referred_ads: newTotal, commission_earned: Number(ref.data.commission_earned || 0) + commission }).eq('id', ref.data.id)
+      ]);
     }
   }
   return res.json({ credited: true, balance: newBalance, total_ads: newTotal });

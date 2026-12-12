@@ -409,6 +409,8 @@
     }).catch(function () { applyTaskVisibility(); }).then(function () { tasksLoading = false; });
   }
   // Admin settings sync: every amount/limit shown comes from the server.
+  // Wake the free-tier server early so the first ad reward is fast.
+  if (CFG.apiBase) { try { fetch(CFG.apiBase + '/ping').catch(function () {}); } catch (e) {} }
   function loadSettings() {
     if (!CFG.apiBase) return Promise.resolve();
     return fetch(CFG.apiBase + '/settings').then(function (r) { return r.json(); }).then(function (j) {
@@ -660,7 +662,7 @@
   }
   function tryWatchAd(msgId) {
     rollover();
-    if (adInFlight || Date.now() - adSettledAt < 3000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
+    if (adInFlight || Date.now() - adSettledAt < 1000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
     var cd = cooldownLeft();
     if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
     if (state.adsHour >= CFG.hourlyLimit) { showMsg(msgId, 'Hourly limit reached (50 ads/hour). Try next hour.', false); return; }
@@ -716,28 +718,49 @@
       }
       // Unique reward_id: timestamp + random, so two taps can never share one.
       var rid = 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-      apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd }).then(function (res) {
+      // OPTIMISTIC display: show +reward instantly, reconcile with the
+      // server response, roll back if the server refuses. The server is
+      // still the only real credit (idempotent on reward_id).
+      var prevBalance = state.balance;
+      state.adsHour++; state.adsToday++; state.totalAds++;
+      state.balance = Math.round((state.balance + CFG.rewardPerAd) * 100) / 100;
+      addTodayEarned(CFG.rewardPerAd);
+      render();
+      showMsg(msgId, '🎉 +' + '৳' + CFG.rewardPerAd + ' যোগ হয়েছে! Balance: ৳' + fmt(state.balance), true);
+      var unlocked = false;
+      function unlockAd() {
+        if (unlocked) return; unlocked = true;
         adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
+      }
+      // Unlock for the next ad as soon as the POST returns, cap 1.5s.
+      setTimeout(unlockAd, 1500);
+      function rollback() {
+        state.adsHour--; state.adsToday--; state.totalAds--;
+        state.balance = prevBalance;
+        addTodayEarned(-CFG.rewardPerAd);
+        save(); render();
+      }
+      apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd }).then(function (res) {
+        unlockAd();
         var j = res.body || {};
         if (j.credited) {
-          state.adsHour++; state.adsToday++;
-          state.totalAds = (typeof j.total_ads === 'number') ? j.total_ads : state.totalAds + 1;
-          state.balance = (typeof j.balance === 'number') ? j.balance : state.balance + CFG.rewardPerAd;
-          addTodayEarned(CFG.rewardPerAd);
+          if (typeof j.total_ads === 'number') state.totalAds = j.total_ads;
+          if (typeof j.balance === 'number') state.balance = j.balance;
           pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
           save(); render();
           showMsg(msgId, '🎉 রিওয়ার্ড যোগ হয়েছে! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
         } else if (j.duplicate) {
+          rollback();
           showMsg(msgId, '⚠️ This ad was already credited — no double reward.', false);
         } else if (j.error === 'bd_not_allowed') {
+          rollback();
           showMsg(msgId, gateMessage(), false);
         } else {
+          rollback();
           showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
         }
       }).catch(function () {
-        adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
-        // Server unreachable: NO local credit (that would double-pay when
-        // the server later reconciles). The user can watch another ad.
+        unlockAd(); rollback();
         showMsg(msgId, '❌ Server unreachable — no reward added. Please try again.', false);
       });
     }
