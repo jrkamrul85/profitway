@@ -855,6 +855,23 @@ app.post('/admin/users/:id/ban', async (req, res) => {
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   return res.json({ ok: true, user: upd.data });
 });
+// Admin manual balance adjustment (+/- amount, floored at 0, ledger row).
+app.post('/admin/users/:id/balance', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const amount = Number(req.body && req.body.amount);
+  if (!isFinite(amount) || amount === 0) return res.status(400).json({ error: 'non-zero amount required' });
+  const { data: user } = await supabase.from('users').select('telegram_id, balance').eq('telegram_id', req.params.id).single();
+  if (!user) return res.status(404).json({ error: 'user not found' });
+  const newBalance = Math.max(0, Math.round((Number(user.balance || 0) + amount) * 100) / 100);
+  const upd = await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', req.params.id);
+  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  await supabase.from('transactions').insert({
+    telegram_id: Number(req.params.id), kind: 'adjustment', amount,
+    label: 'Admin adjustment', status: 'credited'
+  });
+  return res.json({ ok: true, telegram_id: Number(req.params.id), amount, balance: newBalance });
+});
 // Withdrawals list (optional ?status=pending|approved|rejected|paid).
 app.get('/admin/withdrawals', async (req, res) => {
   const aErr = adminAuth(req);

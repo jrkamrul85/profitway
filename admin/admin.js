@@ -222,7 +222,7 @@
         '<div class="c-ads">' + u.total_ads + ' অ্যাড</div>' +
         '<div class="row-amt c-amt">৳' + u.balance.toFixed(2) + '</div>' +
         '<span class="pill c-status ' + (u.banned ? 'banned' : 'active') + '">' + (u.banned ? '🚫 Banned' : '✅ Active') + '</span>' +
-        '<div class="row-actions c-actions"><button class="btn sm ghost" title="এই ইউজারের হিস্টোরি দেখুন" onclick="showUserHistory(' + u.telegram_id + ')">📜 হিস্টোরি</button> <button class="btn sm ' + (u.banned ? 'ok' : 'danger') + '" onclick="toggleBan(' + u.telegram_id + ')">' + (u.banned ? 'Unban' : 'Ban') + '</button></div></div>';
+        '<div class="row-actions c-actions"><button class="btn sm ghost" title="এই ইউজারের হিস্টোরি দেখুন" onclick="showUserHistory(' + u.telegram_id + ')">📜 হিস্টোরি</button> <button class="btn sm ' + (u.banned ? 'ok' : 'danger') + '" onclick="toggleBan(' + u.telegram_id + ')">' + (u.banned ? 'Unban' : 'Ban') + '</button> <button class="btn sm ghost" title="ব্যালেন্স যোগ/বিয়োগ" onclick="adjustBalance(' + u.telegram_id + ')">💰 ব্যালেন্স</button></div></div>';
     }).join('') || '<div class="empty"><div class="big">🔍</div><b>No users found.</b>অন্য কিছু লিখে খুঁজে দেখুন।</div>';
   };
   window.toggleBan = function (id) {
@@ -235,6 +235,17 @@
     }
     var u = demoUsers.find(function (x) { return x.telegram_id === id; });
     if (u) { u.banned = !u.banned; renderUsers(); }
+  };
+  window.adjustBalance = function (id) {
+    if (!live.authed) { alert('🔐 লগইন করুন — শুধু অ্যাডমিন ব্যালেন্স বদলাতে পারবে।'); return; }
+    var input = prompt('কত টাকা যোগ (+) বা বিয়োগ (−) করবেন? যেমন: 100 বা -100');
+    if (input === null) return;
+    var amount = parseFloat(input);
+    if (!isFinite(amount) || amount === 0) { alert('সঠিক পরিমাণ দিন (যেমন 100 বা -100)।'); return; }
+    if (!confirm('ইউজার ' + id + '-এর ব্যালেন্সে ৳' + amount + ' ' + (amount > 0 ? 'যোগ' : 'বিয়োগ') + ' করবেন?')) return;
+    adminFetch('/admin/users/' + id + '/balance', { method: 'POST', body: JSON.stringify({ amount: amount }) })
+      .then(function (d) { loadLiveUsers(); alert('✅ নতুন ব্যালেন্স: ৳' + Number(d.balance).toFixed(2)); })
+      .catch(function () { alert('❌ ব্যালেন্স বদলানো যায়নি।'); });
   };
   function renderWithdrawals() {
     var body = document.getElementById('wdBody');
