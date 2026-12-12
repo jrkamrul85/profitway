@@ -286,7 +286,7 @@ function missionDefs(settings) {
   ];
 }
 
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'audit-fix-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'perf-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -300,14 +300,22 @@ app.get('/health/bot', async (req, res) => {
 });
 
 // ---- helpers ----
+// 30s in-memory cache for public reads (settings/tasks/notice); admin
+// saves invalidate it so changes still sync immediately.
+const pubCache = {};
+function pubCached(k){const c=pubCache[k];return c&&Date.now()-c.at<30000?c.val:null;}
+function pubStore(k,v){pubCache[k]={val:v,at:Date.now()};}
+function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCache=null;}
 const SETTINGS_DEFAULTS = {
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
   withdraw_fee_percent: 0, withdraw_presets: '100,200,500'
 };
+let settingsCache = null, settingsCacheAt = 0;
 async function getSettings() {
+  if (settingsCache && Date.now() - settingsCacheAt < 30000) return settingsCache;
   const { data } = await supabase.from('settings').select('*').eq('id', 1).single();
-  if (data) return Object.assign({}, SETTINGS_DEFAULTS, data);
+  if (data) { settingsCache = Object.assign({}, SETTINGS_DEFAULTS, data); settingsCacheAt = Date.now(); return settingsCache; }
   return Object.assign({}, SETTINGS_DEFAULTS, {
     reward_per_ad: 0.06, hourly_limit: 50, daily_limit: 200, min_withdraw: 100,
     referral_percent: 5, referral_verify_ads: 100,
@@ -498,17 +506,22 @@ app.post('/tasks/status', async (req, res) => {
 
 // Public task list (no auth) — admin-added tasks sync to the user app.
 app.get('/tasks', async (req, res) => {
+  const hit = pubCached('tasks');
+  if (hit) { res.setHeader('Cache-Control', 'public, max-age=30'); return res.json(hit); }
   const { data, error } = await supabase.from('tasks')
     .select('*')
     .eq('active', true).order('id', { ascending: true }).limit(100);
   if (error) return res.status(500).json({ error: error.message });
-  return res.json({ tasks: (data || []).map(t => ({
+  const payload = { tasks: (data || []).map(t => ({
     id: t.id, kind: t.kind, title: t.title,
     channel_username: t.channel_username ? '@' + String(t.channel_username).replace(/^https?:\/\/t\.me\//, '').replace(/^@/, '') : null,
     url: t.url ? (/^https?:\/\//.test(t.url) ? t.url : 'https://' + t.url) : null,
     reward: Number(t.reward || 0),
     visit_seconds: Number(t.visit_seconds) || null
-  })) });
+  })) };
+  pubStore('tasks', payload);
+  res.setHeader('Cache-Control', 'public, max-age=30');
+  return res.json(payload);
 });
 
 // ---- 1e. Web visit with BACKEND timer (user decision 2026-12-12) ----
@@ -596,10 +609,15 @@ app.post('/web-visit/verify', async (req, res) => {
 
 // Public latest notice (no auth) — admin changes sync to the user app.
 app.get('/notices/latest', async (req, res) => {
+  const hit = pubCached('notice');
+  if (hit) { res.setHeader('Cache-Control', 'public, max-age=30'); return res.json(hit); }
   const { data } = await supabase.from('notices').select('title, body, created_at')
     .eq('active', true).order('created_at', { ascending: false }).limit(1);
   const n = data && data.length ? data[0] : null;
-  return res.json({ notice: n ? { title: n.title || '', body: n.body || '' } : null });
+  const payload = { notice: n ? { title: n.title || '', body: n.body || '' } : null };
+  pubStore('notice', payload);
+  res.setHeader('Cache-Control', 'public, max-age=30');
+  return res.json(payload);
 });
 
 // Public settings the Mini App displays/uses — admin changes sync here.
@@ -608,6 +626,7 @@ app.get('/settings', async (req, res) => {
   const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds'];
   const out = {};
   for (const k of pick) out[k] = st[k];
+  res.setHeader('Cache-Control', 'public, max-age=30');
   return res.json({ settings: out });
 });
 
@@ -841,7 +860,7 @@ app.get('/leaderboard', async (req, res) => {
   const settings = await getSettings();
   if (!settings.leaderboard_enabled) return res.json({ enabled: false, board: [] });
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
-  const { data, error } = await supabase.from('ad_events').select('telegram_id').gte('created_at', weekAgo);
+  const { data, error } = await supabase.from('ad_events').select('telegram_id').gte('created_at', weekAgo).limit(50000);
   if (error) return res.status(500).json({ error: error.message });
   const counts = {};
   for (const row of data || []) counts[row.telegram_id] = (counts[row.telegram_id] || 0) + 1;
@@ -906,14 +925,16 @@ app.post('/offerwall-reward', async (req, res) => {
 app.get('/admin/dashboard', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const users = await supabase.from('users').select('telegram_id', { count: 'exact', head: true });
-  const pending = await supabase.from('withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'pending');
-  const ads = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString());
-  const allUsers = await supabase.from('users').select('balance, total_ads, country, referral_earned').limit(10000);
+  const [users, pending, ads, allUsers, pendRows, paidRows, refCount] = await Promise.all([
+    supabase.from('users').select('telegram_id', { count: 'exact', head: true }),
+    supabase.from('withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString()),
+    supabase.from('users').select('balance, total_ads, country, referral_earned').limit(10000),
+    supabase.from('withdrawals').select('amount').eq('status', 'pending').limit(10000),
+    supabase.from('withdrawals').select('amount').in('status', ['approved', 'paid']).limit(10000),
+    supabase.from('referrals').select('id', { count: 'exact', head: true })
+  ]);
   const rows = allUsers.data || [];
-  const pendRows = await supabase.from('withdrawals').select('amount').eq('status', 'pending').limit(10000);
-  const paidRows = await supabase.from('withdrawals').select('amount').in('status', ['approved', 'paid']).limit(10000);
-  const refCount = await supabase.from('referrals').select('id', { count: 'exact', head: true });
   const byCountry = {};
   for (const u of rows) { const c = u.country || 'unknown'; byCountry[c] = byCountry[c] || { users: 0, ads: 0 }; byCountry[c].users++; byCountry[c].ads += u.total_ads || 0; }
   return res.json({
@@ -1041,7 +1062,7 @@ app.post('/admin/notices', async (req, res) => {
   if (!body) return res.status(400).json({ error: 'body required' });
   const ins = await supabase.from('notices').insert({ title: title || null, body, active: true }).select().single();
   if (ins.error) return res.status(500).json({ error: ins.error.message });
-  return res.json({ ok: true, notice: ins.data });
+  pubInvalidate(); return res.json({ ok: true, notice: ins.data });
 });
 // Tasks: list + create (kind tg_channel | web_visit).
 app.get('/admin/tasks', async (req, res) => {
@@ -1070,7 +1091,7 @@ app.post('/admin/tasks', async (req, res) => {
     if (!ins.error) return res.json({ ok: true, task: ins.data, _migration_needed: ['migration_task_seconds.sql'] });
   }
   if (ins.error) return res.status(500).json({ error: ins.error.message });
-  return res.json({ ok: true, task: ins.data });
+  pubInvalidate(); return res.json({ ok: true, task: ins.data });
 });
 // Admin delete task (POST to avoid CORS DELETE preflight issues).
 // task_completions rows cascade-delete via FK.
@@ -1081,7 +1102,7 @@ app.post('/admin/tasks/:id/delete', async (req, res) => {
   if (!id) return res.status(400).json({ error: 'valid task id required' });
   const del = await supabase.from('tasks').delete().eq('id', id).select().single();
   if (del.error) return res.status(500).json({ error: del.error.message });
-  return res.json({ ok: true, deleted: del.data });
+  pubInvalidate(); return res.json({ ok: true, deleted: del.data });
 });
 app.post('/admin/tasks/:id/update', async (req, res) => {
   const aErr = adminAuth(req);
@@ -1102,7 +1123,7 @@ app.post('/admin/tasks/:id/update', async (req, res) => {
     if (!upd.error) return res.json({ ok: true, task: upd.data, _migration_needed: ['migration_task_seconds.sql'] });
   }
   if (upd.error) return res.status(500).json({ error: upd.error.message });
-  return res.json({ ok: true, task: upd.data });
+  pubInvalidate(); return res.json({ ok: true, task: upd.data });
 });
 app.post('/admin/withdrawals/:id/decide', async (req, res) => {
   const aErr = adminAuth(req);
@@ -1144,9 +1165,11 @@ app.post('/admin/settings', async (req, res) => {
     for (const k of newFields) delete patch[k];
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
     if (upd.error) return res.status(500).json({ error: upd.error.message });
+    pubInvalidate();
     return res.json(Object.assign({}, SETTINGS_DEFAULTS, upd.data, { _migration_needed: skipped }));
   }
   if (upd.error) return res.status(500).json({ error: upd.error.message });
+  pubInvalidate();
   return res.json(Object.assign({}, SETTINGS_DEFAULTS, upd.data));
 });
 

@@ -485,7 +485,6 @@
           save(); render();
         }
       }).catch(function () {});
-      loadTasks(); // admin-added tasks + completed-task hiding, server-synced
       if (b.allowed === false) {
         var n = document.getElementById('homeNotice');
         if (n) n.textContent = gateMessage();
@@ -1052,7 +1051,7 @@
   applyTheme();
   render();
   applyTaskVisibility(); // hide locally-known completed tasks immediately
-  loadSettings().then(loadMe); // settings first, then profile
-  loadTasks(); // admin-added tasks appear on every app open
+  // Parallel start: settings, profile and tasks fetch together (fast open).
+  loadSettings(); loadMe(); loadTasks();
   maybeShowOfferwall();
 })();

@@ -31,6 +31,11 @@
     var el = document.getElementById('tab-' + name);
     if (el) el.classList.add('active');
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === name); });
+    var titles = { dashboard: 'ড্যাশবোর্ড', users: 'ইউজার', referral: 'রেফারেল', tasks: 'টাস্ক', withdraw: 'উইথড্র', history: 'হিস্টোরি', settings: 'সেটিংস', notices: 'নোটিস' };
+    var h = document.getElementById('pageTitle');
+    if (h && titles[name]) h.textContent = titles[name];
+    var crumb = document.getElementById('pageCrumb');
+    if (crumb && titles[name]) crumb.textContent = 'ProfitWay Admin / ' + titles[name];
   };
   window.toggleTheme = function () {
     var b = document.body;
@@ -47,6 +52,9 @@
     });
     try { localStorage.setItem('pw_admin_theme', name); } catch (e) { /* private mode */ }
   };
+  var usersShown = 25, histShown = 25; // Laravel-style "show more" paging
+  window.moreUsers = function () { usersShown += 25; renderUsers(); };
+  window.moreHistory = function () { histShown += 25; renderHistory(); };
   var wdFilter = 'all'; // withdrawal list filter: all | pending | approved | rejected
   var wdMethod = 'all'; // withdrawal method filter: all | bkash | nagad | rocket | recharge | binance
   window.setWdFilter = function (f) {
@@ -252,7 +260,7 @@
     });
     var count = document.getElementById('usersCount');
     if (count) count.textContent = q ? rows.length + ' জন পাওয়া গেছে · মোট ' + src.length + ' জন' : src.length + ' জন';
-    body.innerHTML = rows.map(function (u) {
+    body.innerHTML = rows.slice(0, usersShown).map(function (u) {
       var initial = (u.name || '?').charAt(0).toUpperCase();
       return '<div class="row-item users-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
         '<div class="row-body c-name"><div class="row-title" style="cursor:pointer" onclick="showUserDetail(' + u.telegram_id + ')">' + esc(u.name || 'User') + ' <span class="muted">@' + esc(u.username || '') + '</span></div>' +
@@ -263,6 +271,7 @@
         '<span class="pill c-status ' + (u.banned ? 'banned' : 'active') + '">' + (u.banned ? '🚫 Banned' : '✅ Active') + '</span>' +
         '<div class="row-actions c-actions"><button class="btn sm ghost" title="এই ইউজারের হিস্টোরি দেখুন" onclick="showUserHistory(' + u.telegram_id + ')">📜 হিস্টোরি</button> <button class="btn sm ' + (u.banned ? 'ok' : 'danger') + '" onclick="toggleBan(' + u.telegram_id + ')">' + (u.banned ? 'Unban' : 'Ban') + '</button> <button class="btn sm ghost" title="ব্যালেন্স যোগ/বিয়োগ" onclick="adjustBalance(' + u.telegram_id + ')">💰 ব্যালেন্স</button></div></div>';
     }).join('') || '<div class="empty"><div class="big">🔍</div><b>No users found.</b>অন্য কিছু লিখে খুঁজে দেখুন।</div>';
+    if (rows.length > usersShown) body.innerHTML += '<button type="button" class="btn ghost" style="width:100%;margin-top:10px" onclick="moreUsers()">আরো দেখুন (' + (rows.length - usersShown) + ' জন বাকি)</button>';
   };
   window.toggleBan = function (id) {
     if (live.authed) {
@@ -415,7 +424,7 @@
       var paidOut = src.filter(function (h) { return h.amount < 0; }).reduce(function (a, h) { return a + Math.abs(Number(h.amount || 0)); }, 0);
       count.textContent = rows.length + ' টি লেনদেন · মোট আয় ৳' + earned.toFixed(2) + ' · মোট উইথড্র ৳' + paidOut.toFixed(2);
     }
-    body.innerHTML = rows.map(function (h) {
+    body.innerHTML = rows.slice(0, histShown).map(function (h) {
       var cls = h.amount >= 0 ? '' : 'neg';
       var sign = h.amount >= 0 ? '+' : '−';
       return '<div class="row-item hist-grid"><div class="row-ic">' + histIcon(h.type) + '</div>' +
@@ -427,6 +436,7 @@
         '<div class="row-amt c-amt ' + cls + '">' + sign + '৳' + Math.abs(h.amount).toFixed(2) + '</div>' +
         '<span class="c-status">' + histStatusPill(h) + '</span></div>';
     }).join('') || '<div class="empty"><div class="big">📜</div><b>No history found.</b>এই ফিল্টারে কোনো লেনদেন নেই।</div>';
+    if (rows.length > histShown) body.innerHTML += '<button type="button" class="btn ghost" style="width:100%;margin-top:10px" onclick="moreHistory()">আরো দেখুন (' + (rows.length - histShown) + ' টি বাকি)</button>';
   };
   function renderTasks() {
     var body = document.getElementById('taskBody');
@@ -444,11 +454,9 @@
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
   }
   window.saveSettings = function (msgId) { msgId = msgId || 'settingsMsg';
-    if (!API_BASE) { msg(msgId, 'Demo mode: settings saved locally only. Connect the server to save to Supabase.'); return; }
+    if (!API_BASE) { msg(msgId, 'সার্ভার সংযোগ নেই — সেটিংস সেভ হয়নি।'); return; }
     if (!live.authed) { msg(msgId, '🔐 লগইন করুন — শুধু অ্যাডমিন সেটিংস বদলাতে পারবে।'); return; }
-    adminFetch('/admin/settings', {
-      method: 'POST',
-      body: JSON.stringify({
+    var payload = {
         reward_per_ad: parseFloat(document.getElementById('sReward').value),
         hourly_limit: parseInt(document.getElementById('sHour').value, 10),
         daily_limit: parseInt(document.getElementById('sDay').value, 10),
@@ -481,8 +489,15 @@
         withdraw_presets: document.getElementById('sWdPresets').value.trim(),
         support_username: document.getElementById('sSupport').value.trim(),
         channel_username: document.getElementById('sChannel').value.trim()
-      })
-    }).then(function (d) {
+    };
+    // Never overwrite a saved value with NaN/empty if the form had not
+    // finished loading when Save was tapped.
+    Object.keys(payload).forEach(function (k) {
+      var v = payload[k];
+      if (typeof v === 'number' && !isFinite(v)) delete payload[k];
+      if (typeof v === 'string' && v === '' && k !== 'offerwall_project_id') delete payload[k];
+    });
+    adminFetch('/admin/settings', { method: 'POST', body: JSON.stringify(payload) }).then(function (d) {
         if (d && d._migration_needed && d._migration_needed.length) {
           msg(msgId, '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু নতুন টাকার ফিল্ডগুলোর জন্য Supabase-এ migration_amounts.sql চালাতে হবে।');
           toast('⚠️ Migration দরকার — নতুন ফিল্ড সেভ হয়নি', false);
@@ -491,7 +506,7 @@
       .catch(function () { msg(msgId, 'Save failed — server unreachable.'); });
   };
   window.saveNotice = function () {
-    if (!API_BASE) { msg('noticeMsg', 'Demo mode: notice saved locally only. Connect the server to publish it.'); return; }
+    if (!API_BASE) { msg('noticeMsg', 'সার্ভার সংযোগ নেই — নোটিস প্রকাশ হয়নি।'); return; }
     if (!live.authed) { msg('noticeMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন নোটিস দিতে পারবে।'); return; }
     adminFetch('/admin/notices', { method: 'POST', body: JSON.stringify({ body: document.getElementById('noticeText').value }) })
       .then(function () { msg('noticeMsg', '✅ Notice published — users will see it on Home.'); })
@@ -505,7 +520,7 @@
     if (!API_BASE || !live.authed) {
       demoTasks.push(t);
       renderTasks();
-      msg('taskMsg', 'Task added (demo). Connect the server + log in as admin to save it to Supabase.');
+      msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক যোগ করতে পারবে।');
       return;
     }
     adminFetch('/admin/tasks', { method: 'POST', body: JSON.stringify(t) })

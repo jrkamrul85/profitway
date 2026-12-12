@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ProfitWay Admin</title>
+<link rel="preconnect" href="https://profitway-server.onrender.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -45,8 +46,8 @@
   <main class="main">
     <div class="topbar">
       <div>
-        <h1>অ্যাডমিন প্যানেল</h1>
-        <div class="sub">সবকিছু এক জায়গায় — ইউজার, উইথড্র, সেটিংস</div>
+        <h1 id="pageTitle">ড্যাশবোর্ড</h1>
+        <div class="sub" id="pageCrumb">ProfitWay Admin / ড্যাশবোর্ড</div>
       </div>
       <div class="top-right">
         <span class="date-pill" id="dashDate">📅 —</span>
@@ -255,6 +256,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=15"></script>
+<script src="admin.js?v=16"></script>
 </body>
 </html>
