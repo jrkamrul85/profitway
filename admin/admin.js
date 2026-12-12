@@ -10,7 +10,7 @@
  */
 (function () {
   'use strict';
-  var API_BASE = ''; // e.g. 'https://your-api.example.com'
+  var API_BASE = 'https://profitway-server.onrender.com'; // e.g. 'https://your-api.example.com'
   // Telegram initData proving who the admin is. Filled from
   // Telegram.WebApp.initData (inside Telegram) or the Login Widget
   // (onTelegramAuth, in a browser). Sent as x-telegram-init-data.

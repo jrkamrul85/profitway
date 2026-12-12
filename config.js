@@ -12,7 +12,7 @@ window.PROFITWAY_CONFIG = {
   gigapubProjectId: '6309',
   // TODO: URL of the bot/server in profitway/bot/server (e.g. https://your-api.example.com)
   // Leave '' to run in local/demo mode (data stored in this device only).
-  apiBase: '',
+  apiBase: 'https://profitway-server.onrender.com',
   supportUsername: '@ProfitWayBD_Bot',
   channelUsername: '@ProfitWayBD',
   // Defaults — the server / admin settings override these when connected.
