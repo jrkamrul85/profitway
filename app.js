@@ -780,22 +780,6 @@
   if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBD';
   applyTheme();
   render();
-  // Admin button in Profile, visible only to the admin account.
-  if (user().id === 5058201527) {
-    var aeCard = document.getElementById('adminEntryCard');
-    if (aeCard) aeCard.style.display = '';
-    var aeBtn = document.getElementById('adminEntryBtn');
-    if (aeBtn) aeBtn.addEventListener('click', function () {
-      try { sessionStorage.setItem('pw_admin_init', tg ? tg.initData : ''); } catch (e) {}
-      location.href = 'admin/?v=7';
-    });
-  }
-  // Admin entry inside Telegram: t.me/ProfitWayBD_Bot?startapp=admin
-  // (browser Login Widget popups get blocked by some browsers).
-  if (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param === 'admin' && tg.initData) {
-    try { sessionStorage.setItem('pw_admin_init', tg.initData); } catch (e) {}
-    location.href = 'admin/?v=7';
-  }
   loadMe(); // connected mode: fetch level + country-gate status from server
   maybeShowOfferwall();
 })();
