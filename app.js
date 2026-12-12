@@ -297,6 +297,31 @@
         }).join('');
       }
     }
+    // Withdraw status timeline (approved design) for the latest request.
+    var tl = document.getElementById('wdTimeline');
+    if (tl) {
+      var latest = state.history.filter(function (x) { return x.type.indexOf('Withdraw') === 0; })[0];
+      if (!latest) { tl.innerHTML = ''; }
+      else {
+        var done = latest.status === 'Paid' || latest.status === 'Credited';
+        var rejected = latest.status === 'Rejected';
+        tl.innerHTML = '<div class="sec-label">উইথড্র স্ট্যাটাস</div><div class="task-card">'
+          + '<b>' + escHtml(latest.type) + ' · ৳' + fmt(Math.abs(latest.amount)) + '</b><small style="display:block;color:var(--muted)">' + escHtml(latest.date) + '</small>'
+          + '<div class="tl"><div class="tl-step done">● রিকোয়েস্ট পাঠানো হয়েছে</div>'
+          + '<div class="tl-step ' + (done || rejected ? 'done' : 'now') + '">● রিভিউ ' + (done || rejected ? 'সম্পন্ন' : 'চলছে — অপেক্ষায়') + '</div>'
+          + '<div class="tl-step ' + (done ? 'done' : '') + '">' + (done ? '● পেমেন্ট সম্পন্ন ✓' : rejected ? '● বাতিল হয়েছে' : '○ পেমেন্ট সম্পন্ন — বাকি') + '</div></div></div>';
+      }
+    }
+    renderNotifications();
+  }
+  function renderNotifications() {
+    var wrap = document.getElementById('notifList'); if (!wrap) return;
+    var items = state.history.slice(0, 10).map(function (x) {
+      var icon = x.type.indexOf('Withdraw') === 0 ? '💸' : /refer/i.test(x.type) ? '👥' : /task|channel|join/i.test(x.type) ? '📣' : '🎁';
+      return '<div class="row-item"><div class="ri">' + icon + '</div><div class="rt"><b>' + escHtml(x.type) + '</b><small>' + escHtml(x.date) + ' · ' + escHtml(x.status) + '</small></div><span class="amt2 ' + (x.amount >= 0 ? 'plus' : 'minus') + '">' + (x.amount >= 0 ? '+' : '−') + '৳' + fmt(Math.abs(x.amount)) + '</span></div>';
+    }).join('');
+    wrap.innerHTML = '<div class="row-item"><div class="ri">🎁</div><div class="rt"><b>রিওয়ার্ড রেট আপডেট</b><small>প্রতি অ্যাডে এখন ৳0.05–৳0.08 · দিনে সর্বোচ্চ 200 অ্যাড</small></div></div>'
+      + (items || '<div class="empty-state"><div style="font-size:34px;">📭</div><b>এখনো কোনো নোটিফিকেশন নেই</b><small>নতুন টাস্ক, উইথড্র আপডেট ও রেফারের খবর এখানে আসবে।</small></div>');
   }
   function renderTgBadge() {
     var b = document.getElementById('tgTaskBadge'); if (!b) return;
@@ -358,6 +383,15 @@
         el.style.display = remaining ? '' : 'none';
       });
     });
+    // Approved empty state when every task is completed / none exist.
+    var empty = document.getElementById('tasksEmpty');
+    if (empty) {
+      var anyVisible = false;
+      document.querySelectorAll('#screen-tasks .task-card').forEach(function (el) {
+        if (el.id !== 'offerwallCard' && el.style.display !== 'none') anyVisible = true;
+      });
+      empty.innerHTML = anyVisible ? '' : '<div class="empty-state"><div style="font-size:34px;">📭</div><b>এখন কোনো টাস্ক নেই</b><small>সব টাস্ক শেষ অথবা নতুন টাস্ক আসেনি। ততক্ষণ Watch &amp; Earn করে আয় করুন।</small><button type="button" class="claim-btn" style="margin-top:10px;" onclick="showScreen(\'earn\')">Watch &amp; Earn-এ যান</button></div>';
+    }
   }
   // Admin-added tasks sync: fetch the server list + per-task completion.
   function renderDynamicTasks() {
@@ -603,6 +637,13 @@
         var self = row.is_self || row.self;
         return '<div class="row-item"' + (self ? ' style="border-color:var(--brand);background:var(--brand-soft);"' : '') + '><div class="ri"><b>#' + row.rank + '</b></div><div class="rt"><b>' + row.name + (row.username ? ' <span style="color:#76707a;font-weight:400;">@' + row.username + '</span>' : '') + '</b><small>' + (row.country || '—') + ' · লেভেল ' + row.level + '</small></div><span class="amt2">' + row.ads + ' অ্যাড</span></div>';
       }).join('');
+      var mr = document.getElementById('myRankCard');
+      if (mr) {
+        var me = d.board.filter(function (r) { return Number(r.telegram_id) === Number(user().id); })[0];
+        mr.innerHTML = me
+          ? '<div class="row-item" style="border-color:var(--brand);background:var(--brand-soft);margin-top:10px;"><div class="ri"><b>#' + me.rank + '</b></div><div class="rt"><b>আপনি</b><small>এই সপ্তাহে ' + me.ads + ' অ্যাড</small></div><span class="amt2">' + me.ads + ' অ্যাড</span></div>'
+          : '<div class="row-item" style="margin-top:10px;"><div class="ri">🏆</div><div class="rt"><b>আপনি এখনো বোর্ডে নেই</b><small>অ্যাড দেখলেই সেরা ১০-এর তালিকায় উঠতে পারবেন।</small></div></div>';
+      }
       if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 এই সপ্তাহে সেরা ইউজারের জন্য ৳' + d.prize_amount + ' পুরস্কার আছে।', true);
     }).catch(function () { emptyState('লিডারবোর্ড লোড করা যায়নি।'); });
   };
@@ -1086,6 +1127,32 @@
   if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
   var chName = document.getElementById('channelName');
   if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBDBot';
+  // Splash + onboarding (approved design) — first open only.
+  try {
+    if (!localStorage.getItem('pw_onboarded')) {
+      var sp = document.getElementById('splash');
+      if (sp) sp.style.display = 'flex';
+      var sb = document.getElementById('splashStart');
+      if (sb) sb.addEventListener('click', function () {
+        try { localStorage.setItem('pw_onboarded', '1'); } catch (e) {}
+        if (sp) sp.style.display = 'none';
+      });
+    }
+  } catch (e) {}
+  // Profile edit (approved design): area + saved payment number, local only.
+  try {
+    var savedProfile = JSON.parse(localStorage.getItem('pw_profile') || '{}');
+    var ea = document.getElementById('editArea'); if (ea && savedProfile.area) ea.value = savedProfile.area;
+    var ep = document.getElementById('editPayNumber'); if (ep && savedProfile.pay) ep.value = savedProfile.pay;
+    var wdAcc = document.getElementById('wdAccount'); if (wdAcc && savedProfile.pay && !wdAcc.value) wdAcc.value = savedProfile.pay;
+    var psb = document.getElementById('profileSaveBtn');
+    if (psb) psb.addEventListener('click', function () {
+      var data = { area: ea ? ea.value.trim() : '', pay: ep ? ep.value.trim() : '' };
+      try { localStorage.setItem('pw_profile', JSON.stringify(data)); } catch (e) {}
+      if (wdAcc && data.pay) wdAcc.value = data.pay;
+      showMsg('profileSaveMsg', '✅ সেভ হয়েছে।', true);
+    });
+  } catch (e) {}
   applyTheme();
   render();
   applyTaskVisibility(); // hide locally-known completed tasks immediately

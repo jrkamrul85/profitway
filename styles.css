@@ -1161,3 +1161,17 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .vpn-gate-title { font-family: "Baloo Da 2", "Hind Siliguri", "Noto Sans Bengali", sans-serif; font-size: 26px; font-weight: 800; color: #92400e; margin: 6px 0 4px; }
 .vpn-gate-card p { font-size: 14.5px; line-height: 1.65; color: #451a03; margin: 0 0 6px; }
 .vpn-gate-card small { display: block; font-size: 12.5px; color: #92600f; line-height: 1.5; }
+
+/* ---- restored approved-design elements ---- */
+.splash{position:fixed;inset:0;z-index:1000;background:linear-gradient(160deg,var(--brand-deep),var(--brand) 55%,var(--brand-mid));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 22px;text-align:center}
+.splash-logo{width:84px;height:84px;border-radius:24px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;font-family:"Baloo Da 2","Hind Siliguri",sans-serif;font-size:48px;font-weight:800;box-shadow:0 14px 34px rgba(0,0,0,.28)}
+.splash-name{font-family:"Baloo Da 2","Hind Siliguri",sans-serif;font-size:34px;font-weight:800;margin-top:14px}
+.splash-tag{opacity:.92;font-size:14.5px;margin:4px 0 18px}
+.splash-rows{width:100%;max-width:360px;text-align:left}
+.splash-rows .row-item{margin-bottom:9px;color:var(--ink)}
+.splash-btn{width:100%;max-width:360px;min-height:50px;font-size:16px;margin-top:8px;background:#fff;color:var(--brand-deep)}
+.splash-foot{opacity:.85;margin-top:12px;font-size:12.5px}
+.menu-sub{display:block;font-size:10px;font-weight:500;color:var(--muted);margin-top:1px;line-height:1.25}
+.tl{margin-top:10px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;color:var(--muted)}
+.tl-step.done{color:#16a34a;font-weight:700}
+.tl-step.now{color:var(--brand);font-weight:700}

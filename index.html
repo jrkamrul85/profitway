@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=32">
+    <link rel="stylesheet" href="styles.css?v=33">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=32"></script>
+    <script src="config.js?v=33"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -32,6 +32,18 @@
     </script>
 </head>
 <body data-theme="red">
+    <div class="splash" id="splash" style="display:none">
+        <div class="splash-logo">P</div>
+        <div class="splash-name">ProfitWay</div>
+        <p class="splash-tag">বিজ্ঞাপন দেখুন · টাস্ক করুন · আয় করুন</p>
+        <div class="splash-rows">
+            <div class="row-item"><div class="ri">🎬</div><div class="rt"><b>দেখুন ও আয় করুন</b><small>প্রতি অ্যাডে ৳0.05–৳0.08 · দিনে 200 পর্যন্ত</small></div></div>
+            <div class="row-item"><div class="ri">👥</div><div class="rt"><b>বন্ধু আনলেই কমিশন</b><small>বন্ধু ১০০ অ্যাড দেখলেই তার আয়ের ৫%</small></div></div>
+            <div class="row-item"><div class="ri">💸</div><div class="rt"><b>সহজ উইথড্র</b><small>মিনিমাম ৳100 · বিকাশ, নগদ, রকেট, Binance</small></div></div>
+        </div>
+        <button type="button" class="claim-btn splash-btn" id="splashStart">শুরু করুন</button>
+        <small class="splash-foot">@ProfitWayBD_Bot · Telegram Mini App</small>
+    </div>
     <div class="app">
         <header class="top">
             <div class="top-left">
@@ -76,38 +88,39 @@
                 <button type="button" class="claim-btn" onclick="showScreen('checkin')">নিন</button>
             </div>
 
+            <div class="sec-label">দ্রুত মেনু</div>
             <div class="menu-grid">
                 <button type="button" class="menu-item" onclick="showScreen('earn')">
                     <span class="menu-icon">🎬</span>
-                    <span>Watch &amp; Earn</span>
+                    <span>Watch &amp; Earn</span><small class="menu-sub">প্রতি ভিডিও আয়</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('tasks')">
                     <span class="menu-icon">📣</span>
-                    <span>TG টাস্ক</span>
+                    <span>TG টাস্ক</span><small class="menu-sub">জয়েনে ৳1.00</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('tasks')">
                     <span class="menu-icon">🌐</span>
-                    <span>ওয়েব ভিজিট</span>
+                    <span>ওয়েব ভিজিট</span><small class="menu-sub">ভিজিটে ৳0.30</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('leaderboard')">
                     <span class="menu-icon">🏆</span>
-                    <span>লিডারবোর্ড</span>
+                    <span>লিডারবোর্ড</span><small class="menu-sub">সেরা আয়কারী</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('refer')">
                     <span class="menu-icon">👥</span>
-                    <span>রেফার</span>
+                    <span>রেফার</span><small class="menu-sub">৫% কমিশন</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('withdraw')">
                     <span class="menu-icon">💸</span>
-                    <span>উইথড্র</span>
+                    <span>উইথড্র</span><small class="menu-sub">মিনিমাম ৳100</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('history')">
                     <span class="menu-icon">🧾</span>
-                    <span>হিস্টোরি</span>
+                    <span>হিস্টোরি</span><small class="menu-sub">সব লেনদেন</small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('settings')">
                     <span class="menu-icon">💬</span>
-                    <span>সাপোর্ট</span>
+                    <span>সাপোর্ট</span><small class="menu-sub">FAQ ও সাহায্য</small>
                 </button>
             </div>
 
@@ -224,6 +237,7 @@
             <p class="note" style="font-size:12.5px;">সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)।</p>
             <div class="podium" id="leaderboardPodium"></div>
             <div id="leaderboardBody"></div>
+            <div id="myRankCard"></div>
             <div class="msg" id="leaderboardMsg"></div>
         </section>
 
@@ -266,6 +280,7 @@
             </div>
 
             <div id="dynamicTasks"></div>
+            <div id="tasksEmpty"></div>
 
             <div class="task-card" id="offerwallCard" style="display:none">
                 <div class="th">
@@ -382,6 +397,7 @@
             <button type="button" class="claim-btn" style="width:100%;min-height:48px;font-size:14px;" id="wdSubmitBtn">রিকোয়েস্ট পাঠান</button>
             <p class="note" id="wdFeeLine"></p><div class="msg" id="wdMsg"></div>
 
+            <div id="wdTimeline"></div>
             <div class="sec-label">উইথড্র হিস্টোরি</div>
             <div id="wdHistory">
                 <p class="muted">No withdrawals yet.</p>
@@ -442,6 +458,14 @@
             <p class="note" style="font-size:12px;text-align:center;margin-top:12px;">ProfitWay · @ProfitWayBD_Bot · এক Telegram ID-তে এক অ্যাকাউন্ট · ফোন লগইন ব্যাকআপ হিসেবে লিংক করা · VPN ব্যবহার করা যায়।</p>
 
             <div class="card" style="margin-top:12px;">
+                <h3>✏️ প্রোফাইল এডিট</h3>
+                <div class="field"><label>এলাকা / দেশ</label><input id="editArea" placeholder="যেমন: Dhaka / US"></div>
+                <div class="field"><label>পেমেন্ট নম্বর (সেভ রাখুন)</label><input id="editPayNumber" inputmode="tel" placeholder="01XXXXXXXXX"></div>
+                <button type="button" class="claim-btn" style="width:100%;" id="profileSaveBtn">সেভ করুন</button>
+                <div class="msg" id="profileSaveMsg"></div>
+            </div>
+
+            <div class="card" style="margin-top:12px;">
                 <h3>📱 Phone login (backup)</h3>
                 <p class="muted">No Telegram? Log in with your phone number + OTP instead. Your balance is the same account.</p>
                 <div class="field">
@@ -458,12 +482,7 @@
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
                 <div><div class="page-title">নোটিফিকেশন</div><small class="page-sub">সব খবর এক জায়গায়</small></div>
             </div>
-            <div class="row-item"><div class="ri">🎁</div><div class="rt"><b>রিওয়ার্ড রেট আপডেট</b><small>প্রতি অ্যাডে এখন ৳0.05–৳0.08 · দিনে সর্বোচ্চ 200 অ্যাড</small></div></div>
-            <div class="empty-state">
-                <div style="font-size:34px;">📭</div>
-                <b>এখনো কোনো নোটিফিকেশন নেই</b>
-                <small>নতুন টাস্ক, উইথড্র আপডেট ও রেফারের খবর এখানে আসবে।</small>
-            </div>
+            <div id="notifList"></div>
             <button type="button" class="claim-btn ghost" style="width:100%;margin-top:12px;" onclick="showScreen('home')">হোমে ফিরুন</button>
         </section>
 
@@ -523,6 +542,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=32"></script>
+    <script src="app.js?v=33"></script>
 </body>
 </html>
