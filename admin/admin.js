@@ -139,6 +139,20 @@
     adminInitData = parts.join('&');
     tryAdminLogin();
   };
+  // Redirect flow: Telegram sends the browser back to /admin/?id=..&hash=..
+  // (popup postMessage gets blocked by some browsers, e.g. Brave shields).
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (q.get('id') && q.get('hash')) {
+      var parts = [];
+      ['id', 'first_name', 'last_name', 'username', 'photo_url', 'auth_date'].forEach(function (k) {
+        if (q.get(k)) parts.push(k + '=' + encodeURIComponent(q.get(k)));
+      });
+      parts.push('hash=' + q.get('hash'));
+      adminInitData = parts.join('&');
+      history.replaceState(null, '', location.pathname);
+    }
+  })();
   function tryAdminLogin() {
     if (!API_BASE || !adminInitData) return;
     adminFetch('/admin/dashboard').then(function (d) {
