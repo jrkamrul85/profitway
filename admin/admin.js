@@ -104,7 +104,13 @@
     opts = opts || {};
     opts.headers = adminHeaders();
     return fetch(API_BASE + path, opts).then(function (r) {
-      if (r.status === 401 || r.status === 403) { showAdminDenied(); return Promise.reject(new Error('admin only')); }
+      if (r.status === 401 || r.status === 403) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          window.__adminLastError = r.status + ' ' + (j.error || 'admin only');
+          showAdminDenied();
+          return Promise.reject(new Error('admin only'));
+        });
+      }
       return r.json();
     });
   }
@@ -117,7 +123,7 @@
     var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
     var d = document.getElementById('adminDenied'); if (d) d.style.display = 'block';
     var mode = document.getElementById('modeLine');
-    if (mode) { mode.textContent = '⛔ শুধু অ্যাডমিন ঢুকতে পারবে'; mode.classList.remove('live'); }
+    if (mode) { mode.textContent = '⛔ শুধু অ্যাডমিন ঢুকতে পারবে' + (window.__adminLastError ? ' — ' + window.__adminLastError : ''); mode.classList.remove('live'); }
   }
   // Telegram Login Widget callback (browser login). The widget passes the
   // authed user object incl. hash; we rebuild the initData query string
