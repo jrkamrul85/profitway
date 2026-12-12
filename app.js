@@ -549,6 +549,12 @@
           showMsg(msgId, gateMessage(), false);
         } else {
           showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
+          // TEMP diagnostic: ask server which initData check fails.
+          if (j.error === 'invalid initData') {
+            apiPost('/debug/verify', {}).then(function (d) {
+              showMsg(msgId, '🔍 Debug: ' + JSON.stringify(d.body), false);
+            }).catch(function () {});
+          }
         }
       }).catch(function () {
         adInFlight = false;

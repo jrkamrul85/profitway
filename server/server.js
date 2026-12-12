@@ -422,6 +422,32 @@ app.post('/task-revoke-check', async (req, res) => {
 
 // ---- 2. Ad reward (idempotent, limits enforced) ----
 // POST { telegram_id, reward_id, amount, initData } -> { credited, balance }
+// TEMP diagnostic for invalid-initData debugging: reports only field names
+// and match booleans, never values. Remove after the issue is resolved.
+app.post('/debug/verify', (req, res) => {
+  const initData = (req.body && req.body.initData) || '';
+  const params = new URLSearchParams(initData);
+  const fields = [...params.keys()];
+  const hash = params.get('hash') || '';
+  function tryMatch(dropSignature) {
+    const p = new URLSearchParams(initData);
+    p.delete('hash');
+    if (dropSignature) p.delete('signature');
+    const pairs = [];
+    for (const [k, v] of p) pairs.push(k + '=' + v);
+    pairs.sort();
+    const secretKey = crypto.createHash('sha256').update(BOT_TOKEN).digest();
+    const hmac = crypto.createHmac('sha256', secretKey).update(pairs.join('\n')).digest('hex');
+    return hmac === hash.toLowerCase();
+  }
+  res.json({
+    fields, hash_len: hash.length, initdata_len: initData.length,
+    match_without_signature: tryMatch(true),
+    match_with_signature: tryMatch(false),
+    auth_date_age_sec: params.get('auth_date') ? Math.floor(Date.now() / 1000) - Number(params.get('auth_date')) : null
+  });
+});
+
 app.post('/ad-reward', async (req, res) => {
   const { telegram_id, reward_id, amount } = req.body || {};
   if (!telegram_id || !reward_id) return res.status(400).json({ credited: false, error: 'telegram_id and reward_id required' });
