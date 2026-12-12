@@ -7,21 +7,21 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=10">
+    <link rel="stylesheet" href="styles.css?v=11">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=10"></script>
+    <script src="config.js?v=11"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
             const cfg = window.PROFITWAY_CONFIG;
             if (!cfg || !cfg.gigapubProjectId || cfg.gigapubProjectId.startsWith('YOUR_')) return;
             const s = document.createElement('script');
-            s.src = 'https://ad.gigapub.tech/sdk.js';
-            s.setAttribute('data-project-id', cfg.gigapubProjectId);
+            // Exact Gigapub integration code from partner.giga.pub:
+            // <script src="https://ad.gigapub.tech/script?id=6309">
+            s.src = 'https://ad.gigapub.tech/script?id=' + encodeURIComponent(cfg.gigapubProjectId);
             s.onerror = function() {
                 const s2 = document.createElement('script');
-                s2.src = 'https://ru-ad.gigapub.tech/sdk.js';
-                s2.setAttribute('data-project-id', cfg.gigapubProjectId);
+                s2.src = 'https://ru-ad.gigapub.tech/script?id=' + encodeURIComponent(cfg.gigapubProjectId);
                 document.head.appendChild(s2);
             };
             document.head.appendChild(s);
@@ -502,6 +502,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=10"></script>
+    <script src="app.js?v=11"></script>
 </body>
 </html>

@@ -573,9 +573,9 @@
         else { onFail('showGiga returned no promise'); }
       } catch (e) { onFail(String(e && e.message || e)); }
     } else {
-      // DEMO mode: no Gigapub ID configured yet. Simulate a completed ad so
-      // Kamrul can test the UI flow; clearly labelled as demo.
-      setTimeout(function () { onSuccess(); showMsg(msgId, '✅ Demo ad completed! ৳' + CFG.rewardPerAd + ' credited (DEMO — no real Gigapub ID yet).', true); }, 1200);
+      // Gigapub SDK not loaded (blocked / no network / still loading).
+      // NEVER fake a completed ad or credit a demo reward in production.
+      onFail('ad SDK not loaded — check connection and try again');
     }
   }
   ['watchAdBtn', 'watchAdBtn2'].forEach(function (id, idx) {
