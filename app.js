@@ -1103,7 +1103,7 @@
   function refShareText() {
     var inp = document.getElementById('refLink');
     var link = inp ? inp.value : '';
-    return 'ProfitWay-তে জয়েন করুন, প্রতিদিন ৳200–৳500 পর্যন্ত ইনকাম করুন! অ্যাড দেখুন, টাস্ক করুন, রেফার করে বাড়তি আয় করুন 👉 ' + link;
+    return 'আপনি প্রতিদিন চাইলেই ৳100 থেকে ৳500 পর্যন্ত ইনকাম করতে পারবেন! ProfitWay-তে জয়েন করুন, অ্যাড দেখুন, টাস্ক করুন, রেফার করে বাড়তি আয় করুন 👉 ' + link;
   }
   var copyBtn = document.getElementById('copyRefBtn');
   if (copyBtn) copyBtn.addEventListener('click', function () {
