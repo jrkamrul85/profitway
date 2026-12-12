@@ -19,31 +19,11 @@
   if (tgWeb && tgWeb.initData) adminInitData = tgWeb.initData;
   // Live data from the server (null = the demo arrays below are used).
   var live = { authed: false, users: null, withdrawals: null, history: null, tasks: null };
-  var demoUsers = [
-    { telegram_id: 903286512, name: 'Demo User 1', username: 'demo1', country: 'BD', balance: 42.5, total_ads: 812, banned: false },
-    { telegram_id: 111222333, name: 'Demo User 2', username: 'demo2', country: 'BD', balance: 105.0, total_ads: 1750, banned: false },
-    { telegram_id: 444555666, name: 'Demo User 3', username: 'demo3', country: 'IN', balance: 8.2, total_ads: 140, banned: false }
-  ];
-  var demoWithdrawals = [
-    { id: 1, telegram_id: 111222333, amount: 100, method: 'bkash', account: '01XXXXXXXXX', status: 'pending', requested_at: '২০২৬-১২-১১ ১০:২৪' },
-    { id: 2, telegram_id: 903286512, amount: 200, method: 'nagad', account: '01XXXXXXXXX', status: 'approved', requested_at: '২০২৬-১২-১০ ১৮:০২' },
-    { id: 3, telegram_id: 444555666, amount: 500, method: 'rocket', account: '01XXXXXXXXX', status: 'pending', requested_at: '২০২৬-১২-১১ ০৯:৪১' }
-  ];
+  var demoUsers = []; // demo data removed (user decision 2026-12-12)
+  var demoWithdrawals = []; // demo data removed (user decision 2026-12-12)
   // All transactions (demo) — ad rewards, check-ins, missions, referrals, withdrawals.
-  var demoHistory = [
-    { id: 1, telegram_id: 903286512, name: 'Demo User 1', type: 'ad', label: 'অ্যাড রিওয়ার্ড', amount: 0.06, status: 'credited', date: '২০২৬-১২-১১ ১০:৩১' },
-    { id: 2, telegram_id: 111222333, name: 'Demo User 2', type: 'withdraw', label: 'উইথড্র — বিকাশ', amount: -100, status: 'pending', date: '২০২৬-১২-১১ ১০:২৪' },
-    { id: 3, telegram_id: 903286512, name: 'Demo User 1', type: 'checkin', label: 'ডেইলি চেক-ইন', amount: 0.50, status: 'credited', date: '২০২৬-১২-১১ ০৯:০৫' },
-    { id: 4, telegram_id: 903286512, name: 'Demo User 1', type: 'mission', label: 'মিশন — ১০ অ্যাড', amount: 0.50, status: 'credited', date: '২০২৬-১২-১০ ২১:১২' },
-    { id: 5, telegram_id: 111222333, name: 'Demo User 2', type: 'refer', label: 'রেফারেল কমিশন', amount: 2.10, status: 'credited', date: '২০২৬-১২-১০ ২০:৪০' },
-    { id: 6, telegram_id: 903286512, name: 'Demo User 1', type: 'withdraw', label: 'উইথড্র — নগদ', amount: -200, status: 'paid', date: '২০২৬-১২-১০ ১৮:০২' },
-    { id: 7, telegram_id: 444555666, name: 'Demo User 3', type: 'ad', label: 'অ্যাড রিওয়ার্ড', amount: 0.08, status: 'credited', date: '২০২৬-১২-১১ ০৮:৫৭' },
-    { id: 8, telegram_id: 444555666, name: 'Demo User 3', type: 'withdraw', label: 'উইথড্র — রকেট', amount: -500, status: 'pending', date: '২০২৬-১২-১১ ০৯:৪১' }
-  ];
-  var demoTasks = [
-    { title: 'Join Telegram Channel', kind: 'tg_channel', reward: 1.0 },
-    { title: 'Web Visit (30 sec)', kind: 'web_visit', reward: 0.5 }
-  ];
+  var demoHistory = []; // demo data removed (user decision 2026-12-12)
+  var demoTasks = []; // demo data removed (user decision 2026-12-12)
 
   window.showTab = function (name) {
     document.querySelectorAll('section').forEach(function (s) { s.classList.remove('active'); });
