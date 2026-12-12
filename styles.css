@@ -1371,3 +1371,12 @@ nav.bottom button.active span{
 @media (prefers-reduced-motion: reduce){
   .btn,.claim-btn,.menu-item,nav.bottom button{ transition: none; }
 }
+
+/* Profile screen — clean sections (2026-12-12) */
+.profile-head{text-align:center;padding:18px 14px 14px}
+.profile-head .vtitle{margin:8px 0 2px}
+.profile-meta{font-size:12.5px;margin:2px 0}
+.profile-head .stat-row{margin-top:14px}
+#screen-profile .sec-label{margin:18px 2px 8px}
+#screen-profile .theme-grid{margin:0}
+.profile-foot{font-size:12px;text-align:center;margin:18px 0 4px;line-height:1.7}
