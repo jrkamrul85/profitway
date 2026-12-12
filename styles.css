@@ -1175,3 +1175,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .tl{margin-top:10px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;color:var(--muted)}
 .tl-step.done{color:#16a34a;font-weight:700}
 .tl-step.now{color:var(--brand);font-weight:700}
+
+/* Bigger readable gate toast (VPN notice) */
+.msg.msg-big{font-size:15.5px;line-height:1.55;padding:14px 16px;font-weight:700;border:2px solid #f59e0b;background:#fffbeb;color:#78350f;border-radius:14px;}

@@ -344,6 +344,12 @@
     state.allowed = false; renderVpnGate();
     return '🛡️ VPN চালু করুন — এই অ্যাপটি বাংলাদেশের বাইরের ইউজারদের জন্য। VPN ব্যবহার অনুমোদিত। (Please turn on a VPN — VPN use is allowed.)';
   }
+  // Slightly bigger, clearer gate toast (user 2026-12-12) + big notice card.
+  function showGateMsg(id) {
+    showGateMsg(id);
+    var el = document.getElementById(id);
+    if (el) el.classList.add('msg-big');
+  }
   // Hide completed task cards everywhere (Earn hub + Tasks screen).
   function isTaskCompleted(task) {
     return state.completedTaskIds.indexOf(Number(task.id)) >= 0;
@@ -573,7 +579,7 @@
     wrap.innerHTML = '<p class="muted">Loading missions…</p>';
     apiPost('/missions/status', {}).then(function (res) {
       var b = res.body || {};
-      if (b.error === 'bd_not_allowed') { showMsg('missionMsg', gateMessage(), false); return; }
+      if (b.error === 'bd_not_allowed') { showGateMsg('missionMsg'); return; }
       wrap.innerHTML = b.missions ? missionRows(b.missions.map(function (m) { m.adsToday = b.ads_today; return m; })) : '<p class="muted">মিশন এখন বন্ধ আছে।</p>';
     }).catch(function () { showMsg('missionMsg', '❌ Could not load missions (server unreachable).', false); });
   };
@@ -594,7 +600,7 @@
     showMsg('missionMsg', 'Claiming… (server checks your real ad count)', true);
     apiPost('/missions/claim', { mission_key: key }).then(function (res) {
       var b = res.body || {};
-      if (b.error === 'bd_not_allowed') { showMsg('missionMsg', gateMessage(), false); return; }
+      if (b.error === 'bd_not_allowed') { showGateMsg('missionMsg'); return; }
       if (b.credited) {
         state.balance = b.balance;
         pushHistory('Mission bonus', b.bonus, 'Credited');
@@ -772,11 +778,15 @@
       // server response, roll back if the server refuses. The server is
       // still the only real credit (idempotent on reward_id).
       var prevBalance = state.balance;
-      state.adsHour++; state.adsToday++; state.totalAds++;
-      state.balance = Math.round((state.balance + CFG.rewardPerAd) * 100) / 100;
-      addTodayEarned(CFG.rewardPerAd);
-      render();
-      showMsg(msgId, '🎉 +' + '৳' + CFG.rewardPerAd + ' যোগ হয়েছে! Balance: ৳' + fmt(state.balance), true);
+      var optimistic = state.allowed !== false; // BD-blocked: no fake +balance
+      if (optimistic) {
+        state.adsHour++; state.adsToday++; state.totalAds++;
+        state.balance = Math.round((state.balance + CFG.rewardPerAd) * 100) / 100;
+        addTodayEarned(CFG.rewardPerAd);
+        render();
+      }
+      // Neutral only — success toast waits for the server to credit.
+      showMsg(msgId, '⏳ রিওয়ার্ড যাচাই হচ্ছে…', true);
       var unlocked = false;
       function unlockAd() {
         if (unlocked) return; unlocked = true;
@@ -785,6 +795,7 @@
       // Unlock for the next ad as soon as the POST returns, cap 1.5s.
       setTimeout(unlockAd, 1500);
       function rollback() {
+        if (!optimistic) { render(); return; }
         state.adsHour--; state.adsToday--; state.totalAds--;
         state.balance = prevBalance;
         addTodayEarned(-CFG.rewardPerAd);
@@ -794,6 +805,7 @@
         unlockAd();
         var j = res.body || {};
         if (j.credited) {
+          if (!optimistic) { state.adsHour++; state.adsToday++; addTodayEarned(CFG.rewardPerAd); }
           if (typeof j.total_ads === 'number') state.totalAds = j.total_ads;
           if (typeof j.balance === 'number') state.balance = j.balance;
           pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
@@ -804,7 +816,7 @@
           showMsg(msgId, '⚠️ This ad was already credited — no double reward.', false);
         } else if (j.error === 'bd_not_allowed') {
           rollback();
-          showMsg(msgId, gateMessage(), false);
+          showGateMsg(msgId);
         } else {
           rollback();
           showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
@@ -859,7 +871,7 @@
       } else if (j.duplicate) {
         showMsg('checkinMsg', 'আজকের চেক-ইন ইতিমধ্যে করা হয়েছে।', false);
       } else if (j.error === 'bd_not_allowed') {
-        showMsg('checkinMsg', gateMessage(), false);
+        showGateMsg('checkinMsg');
       } else {
         showMsg('checkinMsg', '❌ চেক-ইন হয়নি। আবার চেষ্টা করুন।', false);
       }
@@ -902,7 +914,7 @@
         markTaskCompleted(j.task_id || (task && task.id), 'tg_channel');
       } else if (j.error === 'bd_not_allowed') {
         restoreBtn();
-        showMsg(msgId, gateMessage(), false);
+        showGateMsg(msgId);
       } else {
         restoreBtn();
         showMsg(msgId, '❌ এখনো জয়েন হয়নি। আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন।', false);
@@ -955,7 +967,7 @@
     apiPost('/web-visit/start', task ? { task_id: task.id } : {}).then(function (res) {
       var j = res.body || {};
       if (j.already_completed) { markTaskCompleted(j.task_id || (task && task.id), 'web_visit'); return; }
-      if (j.error === 'bd_not_allowed') { showMsg(msgId, gateMessage(), false); return; }
+      if (j.error === 'bd_not_allowed') { showGateMsg(msgId); return; }
       if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
       var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
@@ -990,7 +1002,7 @@
       } else if (j.error === 'not_started') {
         showMsg(msgId, 'আগে "ভিজিট করুন" চাপুন।', false);
       } else if (j.error === 'bd_not_allowed') {
-        showMsg(msgId, gateMessage(), false);
+        showGateMsg(msgId);
       } else {
         showMsg(msgId, '❌ যাচাই হয়নি। আবার চেষ্টা করুন।', false);
       }
