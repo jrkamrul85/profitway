@@ -423,6 +423,7 @@
       if (st.checkin_rewards) CFG.checkinRewards = String(st.checkin_rewards).split(',').map(Number);
       if (st.withdraw_presets) CFG.withdrawPresets = String(st.withdraw_presets).split(',').map(Number);
       if (st.withdraw_fee_percent != null) CFG.withdrawFeePercent = Number(st.withdraw_fee_percent);
+      if (st.web_visit_seconds != null) CFG.webVisitSeconds = Number(st.web_visit_seconds);
       if (st.support_username) CFG.supportUsername = st.support_username;
       if (st.channel_username) CFG.channelUsername = st.channel_username;
       CFG.offerwallEnabled = !!st.offerwall_enabled;
@@ -833,7 +834,9 @@
       if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
       var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-      showMsg(msgId, '⏱ সাইটে ৩০ সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
+      var wait = Number(j.wait_seconds) || CFG.webVisitSeconds || 60;
+      showMsg(msgId, '⏱ টাইমার পেজে ' + wait + ' সেকেন্ড অপেক্ষা করুন, তারপর সাইটে যান। শেষে ফিরে এসে Verify চাপুন।', true);
+      url = 'https://jrkamrul85.github.io/profitway/visit.html?to=' + encodeURIComponent(url) + '&s=' + wait;
       if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
       window.open(url, '_blank');
     }).catch(function () { showMsg(msgId, '❌ সার্ভারে পৌঁছানো যায়নি।', false); });

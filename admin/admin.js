@@ -238,7 +238,7 @@
       set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
-      set('sWebReward', s.web_visit_reward); set('sChannelReward', s.channel_task_reward);
+      set('sWebReward', s.web_visit_reward); set('sWebSeconds', s.web_visit_seconds); set('sChannelReward', s.channel_task_reward);
       set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
       set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username);
     }).catch(function () {});
@@ -478,6 +478,7 @@
         withdraw_recharge: document.getElementById('sRecharge').checked,
         withdraw_binance: document.getElementById('sBinance').checked,
         web_visit_reward: parseFloat(document.getElementById('sWebReward').value),
+        web_visit_seconds: parseInt(document.getElementById('sWebSeconds').value, 10) || 60,
         channel_task_reward: parseFloat(document.getElementById('sChannelReward').value),
         checkin_rewards: document.getElementById('sCheckinRewards').value.trim(),
         withdraw_fee_percent: parseFloat(document.getElementById('sWdFee').value) || 0,

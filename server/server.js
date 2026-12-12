@@ -514,7 +514,7 @@ app.get('/tasks', async (req, res) => {
 // Start records a task_completions row status='started' (created_at = start
 // time, unique per user+task). Verify credits only if >=30s elapsed since
 // that server timestamp, then flips the row to 'credited' — once, forever.
-const WEB_VISIT_SECONDS = 30;
+const WEB_VISIT_SECONDS = 60; // default; admin setting web_visit_seconds overrides
 const WEB_VISIT_REWARD = 0.30; // default only; per-task reward (admin) wins
 const WEB_VISIT_DEFAULT_URL = 'https://jrkamrul85.github.io/profitway/';
 async function getOrProvisionWebTask(taskId) {
@@ -551,13 +551,13 @@ app.post('/web-visit/start', async (req, res) => {
     // Restart the backend timer on each fresh visit tap.
     await supabase.from('task_completions')
       .update({ created_at: new Date().toISOString() }).eq('id', existing.data.id);
-    return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: WEB_VISIT_SECONDS });
+    return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: Number(settings.web_visit_seconds) || WEB_VISIT_SECONDS });
   }
   const ins = await supabase.from('task_completions').insert({
     telegram_id, task_id: task.id, reward: Number(task.reward || WEB_VISIT_REWARD), status: 'started'
   });
   if (ins.error && !isUniqueViolation(ins.error)) return res.status(500).json({ ok: false, error: ins.error.message });
-  return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: WEB_VISIT_SECONDS });
+  return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: Number(settings.web_visit_seconds) || WEB_VISIT_SECONDS });
 });
 app.post('/web-visit/verify', async (req, res) => {
   const { telegram_id, task_id } = req.body || {};
@@ -575,9 +575,10 @@ app.post('/web-visit/verify', async (req, res) => {
     .eq('telegram_id', telegram_id).eq('task_id', task.id).single();
   if (!comp) return res.json({ ok: false, error: 'not_started' });
   if (comp.status === 'credited') return res.json({ ok: true, credited: false, duplicate: true, balance: Number(user.balance || 0) });
+  const waitSeconds = Number(settings.web_visit_seconds) || WEB_VISIT_SECONDS;
   const elapsed = Math.floor((Date.now() - new Date(comp.created_at).getTime()) / 1000);
-  if (elapsed < WEB_VISIT_SECONDS) {
-    return res.json({ ok: false, error: 'too_early', remaining_seconds: WEB_VISIT_SECONDS - elapsed });
+  if (elapsed < waitSeconds) {
+    return res.json({ ok: false, error: 'too_early', remaining_seconds: waitSeconds - elapsed });
   }
   // Flip started -> credited exactly once (status guard prevents double credit).
   const upd = await supabase.from('task_completions')
@@ -600,7 +601,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   return res.json({ settings: out });
@@ -1113,14 +1114,14 @@ app.get('/admin/settings', async (req, res) => {
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets'];
+  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
   patch.updated_at = new Date().toISOString();
   let upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
   if (upd.error && /column|schema cache/i.test(upd.error.message || '')) {
     // New amount columns not migrated yet — save the rest, report the gap.
-    const newFields = ['web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets'];
+    const newFields = ['web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds'];
     const skipped = newFields.filter(k => patch[k] !== undefined);
     for (const k of newFields) delete patch[k];
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
