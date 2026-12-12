@@ -1100,13 +1100,39 @@
   if (webVerifyBtn) webVerifyBtn.addEventListener('click', function () { verifyWebTask(null, 'webMsg'); });
 
   // ---- refer copy ----
+  function refShareText() {
+    var inp = document.getElementById('refLink');
+    var link = inp ? inp.value : '';
+    return 'ProfitWay-তে জয়েন করুন, প্রতিদিন ৳200–৳500 পর্যন্ত ইনকাম করুন! অ্যাড দেখুন, টাস্ক করুন, রেফার করে বাড়তি আয় করুন 👉 ' + link;
+  }
   var copyBtn = document.getElementById('copyRefBtn');
   if (copyBtn) copyBtn.addEventListener('click', function () {
-    var inp = document.getElementById('refLink');
-    if (inp && inp.select) { inp.select(); }
+    var text = refShareText();
+    function done() {
+      if (tg && tg.showAlert) { try { tg.showAlert('রেফারাল লেখাসহ কপি হয়েছে!'); return; } catch (e) { /* ignore */ } }
+      alert('রেফারাল লেখাসহ কপি হয়েছে!');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  });
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
     try { document.execCommand('copy'); } catch (e) { /* ignore */ }
-    if (tg && tg.showAlert) { try { tg.showAlert('Referral link copied!'); return; } catch (e) { /* ignore */ } }
-    alert('Referral link copied!');
+    document.body.removeChild(ta);
+  }
+  var shareBtn = document.getElementById('shareRefBtn');
+  if (shareBtn) shareBtn.addEventListener('click', function () {
+    var text = refShareText();
+    var inp = document.getElementById('refLink');
+    var link = inp ? inp.value : '';
+    if (tg && tg.openTelegramLink) {
+      tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text.replace(link, '').trim()));
+    } else if (navigator.share) {
+      navigator.share({ title: 'ProfitWay', text: text, url: link }).catch(function () { /* ignore */ });
+    } else if (copyBtn) { copyBtn.click(); }
   });
 
   // ---- withdraw: payment method grid (syncs the hidden select) ----
