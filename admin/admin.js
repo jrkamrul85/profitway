@@ -65,6 +65,7 @@
     if (crumb && titles[name]) crumb.textContent = 'ProfitWay Admin / ' + titles[name];
     // Instant switch from cached data; refresh in background if stale.
     if (live.authed && Date.now() - lastLiveLoad > 30000) loadLiveAll();
+    if (name === 'notices') loadNotice();
   };
   window.adminLogout = function () {
     clearSession();
@@ -662,12 +663,21 @@
       })
       .catch(function () { msg(msgId, 'Save failed — server unreachable.'); });
   };
+  window.loadNotice = function () {
+    if (!API_BASE) return;
+    fetch(API_BASE + '/notices/latest?t=' + Date.now()).then(function(r){return r.json();}).then(function(j){
+      var body = j && j.notice ? (j.notice.body || '') : '';
+      var ta = document.getElementById('noticeText'); if (ta) ta.value = body;
+      var cur = document.getElementById('noticeCurrent');
+      if (cur) cur.textContent = body ? ('✅ এখন ইউজাররা দেখছে: ' + body) : 'এখন কোনো নোটিস নেই।';
+    }).catch(function(){});
+  };
   window.saveNotice = function () {
     if (!API_BASE) { msg('noticeMsg', 'সার্ভার সংযোগ নেই — নোটিস প্রকাশ হয়নি।'); return; }
     if (!live.authed) { msg('noticeMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন নোটিস দিতে পারবে।'); return; }
     adminFetch('/admin/notices', { method: 'POST', body: JSON.stringify({ body: document.getElementById('noticeText').value }) })
-      .then(function () { msg('noticeMsg', '✅ Notice published — users will see it on Home.'); })
-      .catch(function () { msg('noticeMsg', 'Save failed — server unreachable.'); });
+      .then(function () { msg('noticeMsg', '✅ নোটিস প্রকাশ হয়েছে — ইউজাররা হোমে দেখতে পাবে।'); loadNotice(); })
+      .catch(function () { msg('noticeMsg', '❌ সেভ হয়নি — সার্ভারে পৌঁছানো যায়নি।'); });
   };
   window.addTask = function () {
     var t = { title: document.getElementById('taskTitle').value || 'New task', kind: document.getElementById('taskKind').value, reward: parseFloat(document.getElementById('taskReward').value) || 0, visit_seconds: parseInt(document.getElementById('taskSeconds').value, 10) || 60 };

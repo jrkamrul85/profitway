@@ -579,7 +579,7 @@
         renderVpnGate();
       } else {
         // Admin notice sync (BD-gate message above keeps priority).
-        fetch(CFG.apiBase + '/notices/latest').then(function (r) { return r.json(); }).then(function (j) {
+        fetch(CFG.apiBase + '/notices/latest?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) {
           if (j && j.notice && (j.notice.title || j.notice.body)) {
             var hn = document.getElementById('homeNotice');
             if (hn) hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — ');

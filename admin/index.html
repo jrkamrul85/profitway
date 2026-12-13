@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -285,7 +285,7 @@
         <h3>🏠 হোম নোটিস</h3>
         <div class="card-sub">ইউজার অ্যাপের হোম পেজে দেখাবে।</div>
         <label>নোটিসের লেখা</label>
-        <textarea id="noticeText" rows="3">Welcome to ProfitWay! Watch ads, earn ৳0.05–৳0.08 per ad. Minimum withdraw ৳100.</textarea>
+        <textarea id="noticeText" rows="3" placeholder="নোটিসের লেখা লিখুন…"></textarea><p id="noticeCurrent" style="font-size:13px;margin:8px 0"></p>
         <button class="btn" onclick="saveNotice()">💾 নোটিস সেভ করুন</button>
         <div class="msg" id="noticeMsg"></div>
       </div>
@@ -332,6 +332,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=29"></script>
+<script src="admin.js?v=30"></script>
 </body>
 </html>
