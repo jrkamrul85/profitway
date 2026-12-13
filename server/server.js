@@ -309,7 +309,7 @@ function pubCached(k){const c=pubCache[k];return c&&Date.now()-c.at<30000?c.val:
 function pubStore(k,v){pubCache[k]={val:v,at:Date.now()};}
 function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCache=null;}
 const SETTINGS_DEFAULTS = {
-  offerwall_user_share_percent: 40, offerwall_unit_verified: false, offerwall_manual_approval: true,
+  offerwall_user_share_percent: 50, offerwall_unit_verified: true, offerwall_manual_approval: false,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
   withdraw_fee_percent: 0, withdraw_presets: '100,200,500',
@@ -328,7 +328,7 @@ async function getSettings() {
     missions_enabled: true, mission_bonus_10: 0.50, mission_bonus_50: 1.00, mission_bonus_100: 2.00,
     leaderboard_enabled: true, leaderboard_prize_enabled: false, leaderboard_prize_amount: 0,
     offerwall_enabled: false, offerwall_project_id: '', offerwall_max_reward: 5.00,
-    offerwall_user_share_percent: 40, offerwall_unit_verified: false, offerwall_manual_approval: true,
+    offerwall_user_share_percent: 50, offerwall_unit_verified: true, offerwall_manual_approval: false,
     levels_enabled: true, banner_enabled: false, banner_code: ''
   });
 }
@@ -957,10 +957,18 @@ app.post('/offerwall-reward', async (req, res) => {
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  const existing = await supabase.from('offerwall_rewards').select('id, status').eq('reward_id', reward_id).single();
+  const existing = await supabase.from('offerwall_rewards').select('id, status, amount').eq('reward_id', reward_id).single();
   if (existing.data) {
-    // Already recorded: credited/rejected = duplicate (client confirms to
-    // Gigapub); still pending admin approval = tell the client to wait.
+    if (existing.data.status === 'pending' && settings.offerwall_manual_approval === false && unitVerified) {
+      const credit0 = Number(existing.data.amount || 0);
+      const upd0 = await supabase.from('offerwall_rewards').update({ status: 'credited' }).eq('id', existing.data.id).eq('status', 'pending').select('id');
+      if (!upd0.error && upd0.data && upd0.data.length && credit0 > 0) {
+        const nb0 = Math.round((Number(user.balance || 0) + credit0) * 100) / 100;
+        await supabase.from('users').update({ balance: nb0, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+        await supabase.from('transactions').insert({ telegram_id, kind: 'offerwall', amount: credit0, label: 'OfferWall task', status: 'credited' });
+        return res.json({ credited: true, amount: credit0, balance: nb0 });
+      }
+    }
     if (existing.data.status === 'pending') return res.json({ credited: false, pending: true, duplicate: true });
     return res.json({ credited: false, duplicate: true });
   }
