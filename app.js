@@ -505,7 +505,7 @@
       if (st.web_visit_seconds != null) CFG.webVisitSeconds = Number(st.web_visit_seconds);
       if (st.support_username) CFG.supportUsername = st.support_username;
       if (st.channel_username) CFG.channelUsername = st.channel_username;
-      CFG.offerwallEnabled = !!st.offerwall_enabled; CFG.bannerEnabled=!!st.banner_enabled; CFG.bannerCode=st.banner_code||''; renderBanner(); setTimeout(function(){ if (window.maybeShowOfferwall && CFG.offerwallEnabled) { /* silent bg init for claim recovery */ var cur=document.querySelector('.screen.active'); window.maybeShowOfferwall(); } }, 1500);
+      CFG.offerwallEnabled = !!st.offerwall_enabled; CFG.bannerEnabled=!!st.banner_enabled; CFG.bannerCode=st.banner_code||''; var en=document.getElementById('earnNotice'); if(en){ if(st.earn_notice){en.innerHTML=String(st.earn_notice).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>');en.style.display='';}else{en.style.display='none';} } renderBanner(); setTimeout(function(){ if (window.maybeShowOfferwall && CFG.offerwallEnabled) { /* silent bg init for claim recovery */ var cur=document.querySelector('.screen.active'); window.maybeShowOfferwall(); } }, 1500);
       if (st.offerwall_project_id) CFG.offerwallProjectId = st.offerwall_project_id;
       if (st.offerwall_max_reward != null) CFG.offerwallMaxReward = Number(st.offerwall_max_reward);
       if (st.offerwall_user_share_percent != null) CFG.offerwallUserSharePercent = Number(st.offerwall_user_share_percent);
