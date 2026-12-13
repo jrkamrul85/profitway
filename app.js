@@ -138,11 +138,11 @@
     if (name === 'missions') loadMissions();
     if (name === 'leaderboard') loadLeaderboard();
     if (name === 'offerwall') maybeShowOfferwall();
-    if (name === 'withdraw' || name === 'history') refreshHistory();
+    if (name === 'withdraw' || name === 'history' || name === 'home') refreshHistory();
     if (name === 'home' || name === 'refer' || name === 'checkin' || name === 'profile') loadMe();
     if (name === 'tasks' || name === 'earn') loadTasks();
     if (name === 'home' || name === 'withdraw' || name === 'settings') loadSettings();
-    renderBanner(true); // fixed banner reloads per page = new impression
+    renderBanner(true); // each page loads its own in-flow banner on entry = new impression
   }
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
@@ -291,7 +291,7 @@
     // Home "সাম্প্রতিক কার্যকলাপ" — latest 5 entries, approved row-items.
     var recent = document.getElementById('recentActivity');
     if (recent) {
-      if (!state.history.length) { recent.innerHTML = '<p class="muted">No activity yet.</p>'; }
+      if (!state.history.length) { recent.innerHTML = '<div class="empty-state"><div style="font-size:30px;">📭</div><b>এখনো কোনো লেনদেন নেই</b><small>অ্যাড দেখলেই আপনার আয় এখানে দেখা যাবে।</small></div>'; }
       else {
         recent.innerHTML = state.history.slice(0, 5).map(histRow).join('');
       }
@@ -518,9 +518,9 @@
     }).catch(function () {});
   }
   var bannerRendered='';
-  function fitBanner(f){var slot=document.getElementById('bannerInner');if(!slot||!f)return;var w=slot.clientWidth||320;var sc=Math.min(1,w/468);f.style.width='468px';f.style.height='60px';f.style.flex='0 0 auto';f.style.transform='scale('+sc+')';f.style.transformOrigin='top left';slot.style.height=Math.ceil(60*sc)+'px';slot.style.justifyContent='flex-start';var off=Math.max(0,(w-468*sc)/2);f.style.marginLeft=off+'px';}
-  window.addEventListener('resize',function(){var f=document.querySelector('#bannerInner iframe');if(f)fitBanner(f);});
-  function renderBanner(force){var slot=document.getElementById('bannerInner');if(!slot)return;var code=(CFG.bannerCode||'').trim();if(!CFG.bannerEnabled||!code){slot.innerHTML='<span class="banner-empty">Banner Ad</span>';slot.style.height='';bannerRendered='';return;}if(!force&&bannerRendered===code)return;bannerRendered=code;slot.innerHTML='';var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');f.setAttribute('scrolling','no');f.srcdoc='<!doctype html><html><head><meta name=viewport content="width=468,initial-scale=1"><style>html,body{margin:0;padding:0;width:468px;height:60px;overflow:hidden;background:#fff}</style></head><body>'+code+'</body></html>';slot.appendChild(f);fitBanner(f);setTimeout(function(){fitBanner(f);},300);}
+  function fitBanner(f,slot){if(!slot||!f)return;var w=slot.clientWidth||320;var sc=Math.min(1,w/468);f.style.width='468px';f.style.height='60px';f.style.flex='0 0 auto';f.style.transform='scale('+sc+')';f.style.transformOrigin='top left';slot.style.height=Math.ceil(60*sc)+'px';slot.style.justifyContent='flex-start';var off=Math.max(0,(w-468*sc)/2);f.style.marginLeft=off+'px';}
+  window.addEventListener('resize',function(){var f=document.querySelector('.screen.active .banner-inner iframe');if(f)fitBanner(f,f.parentNode);});
+  function renderBanner(force){var slots=document.querySelectorAll('.banner-inner');if(!slots.length)return;var code=(CFG.bannerCode||'').trim();var active=document.querySelector('.screen.active .banner-inner');slots.forEach(function(s){if(s!==active){s.innerHTML='<span class="banner-empty">Banner Ad</span>';s.style.height='';}});if(!active)return;if(!CFG.bannerEnabled||!code){active.innerHTML='<span class="banner-empty">Banner Ad</span>';active.style.height='';bannerRendered='';return;}if(!force&&bannerRendered===code&&active.querySelector('iframe'))return;bannerRendered=code;active.innerHTML='';var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');f.setAttribute('scrolling','no');f.srcdoc='<!doctype html><html><head><meta name=viewport content="width=468,initial-scale=1"><style>html,body{margin:0;padding:0;width:468px;height:60px;overflow:hidden;background:#fff}</style></head><body>'+code+'</body></html>';active.appendChild(f);fitBanner(f,active);setTimeout(function(){fitBanner(f,active);},300);}
   function applySettingsToUi() {
     var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
     var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + CFG.rewardPerAd.toFixed(2);

@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=57">
+    <link rel="stylesheet" href="styles.css?v=58">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=57"></script>
+    <script src="config.js?v=58"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -125,6 +125,11 @@
                     <span>সাপোর্ট</span><small class="menu-sub">FAQ ও সাহায্য</small>
                 </button>
             </div>
+
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
+
+            <div class="sec-label recent-head"><span>সাম্প্রতিক লেনদেন</span><button type="button" class="see-all" onclick="showScreen('history')">সব দেখুন ›</button></div>
+            <div id="recentActivity"></div>
         </section>
 
         <section class="screen" id="screen-earn">
@@ -195,6 +200,7 @@
                 <button type="button" class="go-btn" onclick="showScreen('missions')">মিশন দেখুন</button>
             </div>
             <p class="note" style="font-size:12.5px;margin-top:10px;">প্রতি অ্যাডে রিওয়ার্ড, ঘণ্টায় ও দিনে অ্যাডের লিমিট উপরে দেখানো হয়েছে।</p>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-checkin">
@@ -210,6 +216,7 @@
             <p class="note" style="font-size:12.5px;margin-top:10px;">একদিন মিস করলে স্ট্রিক আবার দিন ১ থেকে শুরু হবে।</p>
             <button type="button" class="claim-btn" style="width:100%;margin-top:8px;" id="checkinBtn">আজকের চেক-ইন করুন</button>
             <div class="msg" id="checkinMsg"></div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-missions">
@@ -220,6 +227,7 @@
             <p class="note" style="font-size:12.5px;">আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ ৳3.50 বাড়তি।</p>
             <div id="missionsList"></div>
             <div class="msg" id="missionMsg"></div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-leaderboard">
@@ -232,6 +240,7 @@
             <div id="leaderboardBody"></div>
             <div id="myRankCard"></div>
             <div class="msg" id="leaderboardMsg"></div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-tasks">
@@ -274,7 +283,7 @@
 
             <div id="dynamicTasks"></div>
             <div id="tasksEmpty"></div>
-
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
 
@@ -305,6 +314,7 @@
                 <div class="msg" id="offerwallMsg"></div>
             </div>
             <p class="note" style="font-size:12.5px;margin-top:10px;">অফার দেশ অনুযায়ী বদলায় — আপনার দেশে অফার না থাকলে তালিকা খালি দেখাবে। রিওয়ার্ড শুধু যাচাই হওয়া সম্পূর্ণ কাজের জন্যই দেওয়া হয়।</p>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-refer">
@@ -343,6 +353,7 @@
 
             <div class="sec-label">আপনার টিম</div>
             <div class="row-item"><div class="ri">👥</div><div class="rt"><b>এখনো কোনো রেফার নেই</b><small>রেফার লিংক শেয়ার করলেই আপনার টিম এখানে দেখা যাবে।</small></div></div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-withdraw">
@@ -428,6 +439,7 @@
             <div id="wdHistory">
                 <p class="muted">No withdrawals yet.</p>
             </div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-history">
@@ -450,6 +462,7 @@
             <div id="historyBody">
                 <p class="muted">No history yet.</p>
             </div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-profile">
@@ -489,6 +502,7 @@
             </div>
 
             <p class="note profile-foot">ProfitWay · @ProfitWayBD_Bot<br>এক Telegram ID-তে এক অ্যাকাউন্ট · ফোন লগইন শীঘ্রই আসছে · VPN ব্যবহার করা যায়</p>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-payinfo">
@@ -502,6 +516,7 @@
                 <button type="button" class="claim-btn" style="width:100%;" id="profileSaveBtn">সেভ করুন</button>
                 <div class="msg" id="profileSaveMsg"></div>
             </div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-notif">
@@ -511,6 +526,7 @@
             </div>
             <div id="notifList"></div>
             <button type="button" class="claim-btn ghost" style="width:100%;margin-top:12px;" onclick="showScreen('home')">হোমে ফিরুন</button>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
 
@@ -543,6 +559,7 @@
                     <details><summary>⚡ আয় বাড়ানোর সেরা উপায় কী?</summary><p>প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন, মিশন বোনাস নিন, আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈</p></details>
                 </div>
             </div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
 
         <section class="screen" id="screen-settings">
@@ -572,10 +589,10 @@
                 <p class="muted" style="font-size:12.5px;">এক Telegram ID-তে এক অ্যাকাউন্ট। ফেক ভিউ / একাধিক অ্যাকাউন্ট = ব্যান, পেআউট নেই। VPN ব্যবহার করা যায়। অ্যাড না দেখলে রিওয়ার্ড নেই। উইথড্র রিভিউয়ের পর অনুমোদন হয়।</p>
                 <p class="muted" style="font-size:12.5px;">সাপোর্ট: <span id="supportLine">@ProfitWayBD_Bot</span> · jrkamrul85@gmail.com</p>
             </div>
+            <div class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner"><span class="banner-empty">Banner Ad</span></div></div></div>
         </section>
     </div>
 
-    <div id="bannerSlot" class="banner-slot"><div class="banner-frame"><span class="banner-label">Advertisement</span><div class="banner-inner" id="bannerInner"><span class="banner-empty">Banner Ad</span></div></div></div>
     <nav class="bottom">
         <button type="button" class="active" onclick="showTab('home')" data-screen="home">
             <span>🏠</span>হোম
@@ -594,6 +611,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=57"></script>
+    <script src="app.js?v=58"></script>
 </body>
 </html>

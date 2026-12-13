@@ -276,13 +276,15 @@ header.top .profile {
   color: var(--brand);
 }
 
-.banner-slot{position:fixed;left:0;right:0;bottom:62px;z-index:40;display:flex;justify-content:center;padding:0 10px;pointer-events:none}
-.banner-frame{pointer-events:auto;position:relative;width:min(728px,100%);background:#fff;border:1px solid rgba(13,27,42,.08);border-radius:14px;box-shadow:0 -4px 20px rgba(13,27,42,.10);padding:13px 4px 4px}
-.banner-label{position:absolute;top:3px;left:12px;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#9db0c0;font-weight:700}
-.banner-inner{display:flex;align-items:center;justify-content:center;min-height:50px;overflow:hidden}
+.banner-slot{margin:16px 0 4px}
+.banner-frame{position:relative;background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,255,255,.45));backdrop-filter:blur(8px);border:1.5px dashed rgba(13,27,42,.22);border-radius:16px;box-shadow:0 6px 18px rgba(13,27,42,.06);padding:16px 6px 6px}
+.banner-label{position:absolute;top:4px;left:14px;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#9db0c0;font-weight:700}
+.banner-inner{display:flex;align-items:center;justify-content:center;min-height:50px;overflow:hidden;border-radius:10px}
 .banner-empty{font-size:13px;font-weight:600;letter-spacing:.06em;color:#8aa0b4}
-.banner-slot iframe{pointer-events:auto;width:100%;height:50px;border:0;display:block;background:#fff}
-body{padding-bottom:172px}
+.banner-slot iframe{width:100%;height:50px;border:0;display:block;background:#fff}
+.recent-head{display:flex;align-items:center;justify-content:space-between}
+.see-all{background:none;border:0;color:var(--brand);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;padding:2px 0}
+body{padding-bottom:84px}
 
 .btn {
   width: 100%;
