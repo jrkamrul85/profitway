@@ -280,7 +280,7 @@ header.top .profile {
 .banner-frame{pointer-events:auto;position:relative;width:min(728px,100%);background:linear-gradient(135deg,rgba(255,255,255,.92),rgba(255,255,255,.72));backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.9);border-radius:16px;box-shadow:0 8px 24px rgba(13,27,42,.14),inset 0 1px 0 #fff;padding:14px 6px 6px}
 .banner-label{position:absolute;top:3px;left:12px;font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:#93a5b5;font-weight:700}
 .banner-inner{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:11px;overflow:hidden;background:linear-gradient(135deg,var(--brand-soft,#fee2e2),#fff)}
-.banner-empty{font-size:18px;opacity:.55}
+.banner-empty{font-size:13px;font-weight:600;letter-spacing:.06em;color:#8aa0b4}
 .banner-slot iframe{pointer-events:auto;width:100%;height:60px;border:0;border-radius:11px;background:#fff;display:block}
 body{padding-bottom:92px}
 
