@@ -410,7 +410,7 @@
       var pillTxt = w.status === 'pending' ? '⏳ Pending' : isPaid ? '✓ Paid' : '✕ Rejected';
       return '<div class="row-item wd-grid"><div class="row-ic c-avatar ' + methodClass(w.method) + '">' + esc(methodLabel(w.method).charAt(0)) + '</div>' +
         '<div class="row-body c-name"><div class="row-title">' + methodLabel(w.method) + ' · ' + esc(w.account) + '</div>' +
-        '<div class="row-sub">User ID ' + w.telegram_id + ' · Request #' + w.id + ' · 🕐 ' + esc(w.requested_at || w.created_at || '—') + '</div></div>' +
+        '<div class="row-sub">' + (w.user_name ? '👤 ' + esc(w.user_name) + (w.username ? ' (@' + esc(w.username) + ')' : '') + ' · ' : '') + 'User ID ' + w.telegram_id + ' · Request #' + w.id + ' · 🕐 ' + esc(w.requested_at || w.created_at || '—') + '</div></div>' +
         '<div class="row-amt c-amt">৳' + w.amount + '</div>' +
         '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
     }).join('') || '<div class="empty"><div class="big">💸</div><b>No withdrawal requests.</b>এই ফিল্টারে কোনো উইথড্র রিকোয়েস্ট নেই।</div>';

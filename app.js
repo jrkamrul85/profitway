@@ -138,6 +138,7 @@
     if (name === 'missions') loadMissions();
     if (name === 'leaderboard') loadLeaderboard();
     if (name === 'offerwall') maybeShowOfferwall();
+    if (name === 'withdraw' || name === 'history') refreshHistory();
   }
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
@@ -298,8 +299,9 @@
       if (!wds.length) { wd.innerHTML = '<p class="muted">No withdrawals yet.</p>'; }
       else {
         wd.innerHTML = wds.slice(0, 5).map(function (h) {
-          var pill = (h.status === 'Paid' || h.status === 'Credited') ? '<span class="pill go">Paid ✓</span>'
-            : (h.status === 'Rejected') ? '<span class="pill bad">Rejected</span>'
+          var st = String(h.status || '').toLowerCase();
+          var pill = (st === 'paid' || st === 'approved' || st === 'credited') ? '<span class="pill go">' + (st === 'approved' ? 'Approved ✓' : 'Paid ✓') + '</span>'
+            : (st === 'rejected') ? '<span class="pill bad">Rejected</span>'
             : '<span class="pill wait">Pending</span>';
           return '<div class="row-item"><div class="ri">💸</div><div class="rt"><b>' + h.type + '</b><small>' + h.date + '</small></div>' + pill + '</div>';
         }).join('');
@@ -311,8 +313,9 @@
       var latest = state.history.filter(function (x) { return x.type.indexOf('Withdraw') === 0; })[0];
       if (!latest) { tl.innerHTML = ''; }
       else {
-        var done = latest.status === 'Paid' || latest.status === 'Credited';
-        var rejected = latest.status === 'Rejected';
+        var lst = String(latest.status || '').toLowerCase();
+        var done = lst === 'paid' || lst === 'approved' || lst === 'credited';
+        var rejected = lst === 'rejected';
         tl.innerHTML = '<div class="sec-label">উইথড্র স্ট্যাটাস</div><div class="task-card">'
           + '<b>' + escHtml(latest.type) + ' · ৳' + fmt(Math.abs(latest.amount)) + '</b><small style="display:block;color:var(--muted)">' + escHtml(latest.date) + '</small>'
           + '<div class="tl"><div class="tl-step done">● রিকোয়েস্ট পাঠানো হয়েছে</div>'
@@ -330,6 +333,18 @@
     }).join('');
     wrap.innerHTML = '<div class="row-item"><div class="ri">🎁</div><div class="rt"><b>রিওয়ার্ড রেট আপডেট</b><small>প্রতি অ্যাডে এখন ৳0.05–৳0.08 · দিনে সর্বোচ্চ 200 অ্যাড</small></div></div>'
       + (items || '<div class="empty-state"><div style="font-size:34px;">📭</div><b>এখনো কোনো নোটিফিকেশন নেই</b><small>নতুন টাস্ক, উইথড্র আপডেট ও রেফারের খবর এখানে আসবে।</small></div>');
+  }
+  // Fresh server history (withdraw status must never be stale local copy).
+  function refreshHistory() {
+    if (!CFG.apiBase) return;
+    apiPost('/history', {}).then(function (h) {
+      if (h.body && Array.isArray(h.body.history)) {
+        state.history = h.body.history.map(function (r) {
+          return { date: new Date(r.date).toLocaleString(), type: r.type, amount: r.amount, status: r.status };
+        });
+        save(); render();
+      }
+    }).catch(function () {});
   }
   function renderTgBadge() {
     var b = document.getElementById('tgTaskBadge'); if (!b) return;

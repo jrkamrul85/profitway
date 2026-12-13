@@ -1119,7 +1119,15 @@ app.get('/admin/withdrawals', async (req, res) => {
   if (status) query = query.eq('status', status);
   const { data, error } = await query;
   if (error) return res.status(500).json({ error: error.message });
-  return res.json({ withdrawals: data || [] });
+  const rows = data || [];
+  // Attach user name/username so admin table shows who requested.
+  const ids = [...new Set(rows.map(r => r.telegram_id).filter(Boolean))];
+  if (ids.length) {
+    const { data: us } = await supabase.from('users').select('telegram_id,name,username').in('telegram_id', ids);
+    const byId = {}; (us || []).forEach(u => { byId[u.telegram_id] = u; });
+    rows.forEach(r => { const u = byId[r.telegram_id] || {}; r.user_name = u.name || ''; r.username = u.username || ''; });
+  }
+  return res.json({ withdrawals: rows });
 });
 // Full transaction history for the admin History tab: ad rewards,
 // check-ins, missions, OfferWall and withdrawals merged, newest first.
