@@ -137,6 +137,19 @@
     set('wdSumTotalCount', src.length);
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // Country display: flag emoji + name + code (e.g. 🇧🇩 Bangladesh · BD).
+  // Stored value is an ISO code from IP lookup; unknown/empty -> 🌍 অজানা.
+  var countryNames = null;
+  try { countryNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+  function countryInfo(raw) {
+    var code = String(raw || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code) || code === 'XX') return { code: '', name: 'অজানা দেশ', flag: '🌍', label: '🌍 অজানা দেশ' };
+    var flag = String.fromCodePoint(0x1F1E6 + code.charCodeAt(0) - 65, 0x1F1E6 + code.charCodeAt(1) - 65);
+    var name = code;
+    try { if (countryNames) name = countryNames.of(code) || code; } catch (e) {}
+    return { code: code, name: name, flag: flag, label: flag + ' ' + name + ' · ' + code };
+  }
+  function countryLabel(raw) { return esc(countryInfo(raw).label); }
   function methodClass(m) { return ({ bkash: 'bkash', nagad: 'nagad', rocket: 'rocket', recharge: 'recharge', binance: 'binance' })[m] || ''; }
   function methodLabel(m) { return ({ bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', recharge: 'Recharge', binance: 'Binance' })[m] || m; }
   function msg(id, text) { var e = document.getElementById(id); if (e) { e.textContent = text; e.classList.add('show'); } }
@@ -261,8 +274,9 @@
       if (d.by_country) {
         document.getElementById('countryTable').innerHTML =
           Object.keys(d.by_country).sort(function (a, b) { return d.by_country[b].users - d.by_country[a].users; }).map(function (c) {
-            return '<div class="row-item"><div class="row-ic">🌍</div>' +
-              '<div class="row-body"><div class="row-title">' + esc(c) + '</div>' +
+            var ci = countryInfo(c);
+            return '<div class="row-item"><div class="row-ic">' + ci.flag + '</div>' +
+              '<div class="row-body"><div class="row-title">' + esc(ci.name) + (ci.code ? ' <span class="muted">· ' + ci.code + '</span>' : '') + '</div>' +
               '<div class="row-sub">' + d.by_country[c].users + ' জন ইউজার</div></div>' +
               '<div class="row-amt">' + d.by_country[c].ads + ' অ্যাড</div></div>';
           }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
@@ -335,12 +349,25 @@
     var url = 'https://t.me/' + (name || 'ProfitWayBDBot');
     a.href = url; a.textContent = url;
   };
+  var countryFilter = '';
+  window.filterCountry = function (code) { countryFilter = (countryFilter === code ? '' : code); renderUsers(); };
   window.renderUsers = function () {
     var q = (document.getElementById('userSearch').value || '').toLowerCase();
     var body = document.getElementById('usersBody');
     var src = live.users || demoUsers;
+    var chips = document.getElementById('countryChips');
+    if (chips) {
+      var counts = {};
+      src.forEach(function (u) { var c = countryInfo(u.country); var k = c.code || '??'; counts[k] = (counts[k] || 0) + 1; });
+      chips.innerHTML = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).map(function (k) {
+        var ci = countryInfo(k === '??' ? '' : k);
+        var on = countryFilter === k;
+        return '<button type="button" class="chip" style="' + (on ? 'background:var(--brand,#dc2626);color:#fff;' : '') + '" onclick="filterCountry(\'' + k + '\')">' + ci.flag + ' ' + esc(ci.code || 'অজানা') + ' · ' + counts[k] + '</button>';
+      }).join('');
+    }
     var rows = src.filter(function (u) {
-      return !q || String(u.telegram_id).includes(q) || (u.name || '').toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q);
+      if (countryFilter && (countryInfo(u.country).code || '??') !== countryFilter) return false;
+      return !q || String(u.telegram_id).includes(q) || (u.name || '').toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q) || countryInfo(u.country).label.toLowerCase().includes(q);
     });
     var count = document.getElementById('usersCount');
     if (count) count.textContent = q ? rows.length + ' জন পাওয়া গেছে · মোট ' + src.length + ' জন' : src.length + ' জন';
@@ -349,7 +376,7 @@
       return '<div class="row-item users-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
         '<div class="row-body c-name"><div class="row-title" style="cursor:pointer" onclick="showUserDetail(' + u.telegram_id + ')">' + esc(u.name || 'User') + ' <span class="muted">@' + esc(u.username || '') + '</span></div>' +
         '<div class="row-sub">ID ' + u.telegram_id + '</div></div>' +
-        '<div class="c-country">' + esc(u.country) + '</div>' +
+        '<div class="c-country" title="' + countryLabel(u.country) + '">' + countryLabel(u.country) + '</div>' +
         '<div class="c-ads">' + u.total_ads + ' অ্যাড</div>' +
         '<div class="row-amt c-amt">৳' + Number(u.balance || 0).toFixed(2) + '</div>' +
         '<span class="pill c-status ' + (u.banned ? 'banned' : 'active') + '">' + (u.banned ? '🚫 Banned' : '✅ Active') + '</span>' +
@@ -396,7 +423,7 @@
       '<div><small>ইউজারনেম</small><b>' + esc(u.username ? '@' + u.username : '—') + '</b></div>' +
       '<div><small>ব্যালেন্স</small><b>৳' + Number(u.balance || 0).toFixed(2) + '</b></div>' +
       '<div><small>মোট অ্যাড</small><b>' + (u.total_ads || 0) + '</b></div>' +
-      '<div><small>দেশ</small><b>' + esc(u.country || '—') + '</b></div>' +
+      '<div><small>দেশ</small><b>' + countryLabel(u.country) + '</b></div>' +
       '<div><small>স্ট্যাটাস</small><b>' + (u.banned ? '🚫 Banned' : '✅ Active') + '</b></div>' +
       '<div><small>জয়েন</small><b>' + esc(u.created_at ? new Date(u.created_at).toLocaleDateString('bn-BD') : '—') + '</b></div>' +
       '<div><small>রেফারার</small><b>' + esc(u.referred_by || '—') + '</b></div>' +
@@ -862,8 +889,9 @@
     demoUsers.forEach(function (u) { byCountry[u.country] = byCountry[u.country] || { users: 0, ads: 0 }; byCountry[u.country].users++; byCountry[u.country].ads += u.total_ads; });
     document.getElementById('countryTable').innerHTML =
       Object.keys(byCountry).map(function (c) {
-        return '<div class="row-item"><div class="row-ic">🌍</div>' +
-          '<div class="row-body"><div class="row-title">' + esc(c) + '</div>' +
+        var ci = countryInfo(c);
+        return '<div class="row-item"><div class="row-ic">' + ci.flag + '</div>' +
+          '<div class="row-body"><div class="row-title">' + esc(ci.name) + (ci.code ? ' <span class="muted">· ' + ci.code + '</span>' : '') + '</div>' +
           '<div class="row-sub">' + byCountry[c].users + ' জন ইউজার</div></div>' +
           '<div class="row-amt">' + byCountry[c].ads + ' অ্যাড</div></div>';
       }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
