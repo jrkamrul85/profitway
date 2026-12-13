@@ -408,12 +408,35 @@
       var isPaid = w.status === 'approved' || w.status === 'paid';
       var pillCls = w.status === 'pending' ? 'pending' : isPaid ? 'approved' : 'rejected';
       var pillTxt = w.status === 'pending' ? '⏳ Pending' : isPaid ? '✓ Paid' : '✕ Rejected';
+      var wdName = '';
+      var mNote = String(w.admin_note || '').match(/Withdrawal name:\s*([^·]+)/);
+      if (mNote) wdName = mNote[1].trim();
+      var dispName = wdName || w.user_name || 'User';
+      var dt = w.requested_at || w.created_at;
+      var dtTxt = dt ? new Date(dt).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
       return '<div class="row-item wd-grid"><div class="row-ic c-avatar ' + methodClass(w.method) + '">' + esc(methodLabel(w.method).charAt(0)) + '</div>' +
-        '<div class="row-body c-name"><div class="row-title">' + methodLabel(w.method) + ' · ' + esc(w.account) + '</div>' +
-        '<div class="row-sub">' + (w.user_name ? '👤 ' + esc(w.user_name) + (w.username ? ' (@' + esc(w.username) + ')' : '') + ' · ' : '') + 'User ID ' + w.telegram_id + ' · Request #' + w.id + ' · 🕐 ' + esc(w.requested_at || w.created_at || '—') + '</div></div>' +
+        '<div class="row-body c-name"><div class="row-title">👤 ' + esc(dispName) + '</div>' +
+        '<div class="row-sub">' + (wdName && w.user_name && wdName !== w.user_name ? esc(w.user_name) + ' · ' : '') + 'ID ' + w.telegram_id + ' · #' + w.id + '</div></div>' +
+        '<div class="c-username">' + (w.username ? '@' + esc(w.username) : '—') + '</div>' +
+        '<div class="c-date">🕐 ' + esc(dtTxt) + '</div>' +
+        '<div class="c-account"><span class="acct-method">' + methodLabel(w.method) + '</span> <span class="acct-num">' + esc(w.account) + '</span> ' +
+        '<button type="button" class="copy-btn" title="নম্বর কপি করুন" onclick="copyAcct(\'' + esc(String(w.account || '')).replace(/'/g, "\\'") + '\')">📋 কপি</button></div>' +
         '<div class="row-amt c-amt">৳' + w.amount + '</div>' +
         '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
     }).join('') || '<div class="empty"><div class="big">💸</div><b>No withdrawal requests.</b>এই ফিল্টারে কোনো উইথড্র রিকোয়েস্ট নেই।</div>';
+  }
+  window.copyAcct = function (num) {
+    function done() { toast('✅ নম্বর কপি হয়েছে: ' + num); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(num).then(done).catch(function () { fallbackCopy(num, done); });
+    } else fallbackCopy(num, done);
+  };
+  function fallbackCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('❌ কপি করা যায়নি', false); }
+    document.body.removeChild(ta);
   }
   window.decideWd = function (id, decision) {
     if (live.authed) {
