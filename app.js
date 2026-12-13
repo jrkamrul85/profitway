@@ -142,6 +142,7 @@
     if (name === 'home' || name === 'refer' || name === 'checkin' || name === 'profile') loadMe();
     if (name === 'tasks' || name === 'earn') loadTasks();
     if (name === 'home' || name === 'withdraw' || name === 'settings') loadSettings();
+    renderBanner(true); // fixed banner reloads per page = new impression
   }
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
@@ -517,7 +518,7 @@
     }).catch(function () {});
   }
   var bannerRendered='';
-  function renderBanner(){var slot=document.getElementById('bannerInner');if(!slot)return;var code=(CFG.bannerCode||'').trim();if(!CFG.bannerEnabled||!code){slot.innerHTML='<span class="banner-empty">Banner Ad</span>';bannerRendered='';return;}if(bannerRendered===code)return;bannerRendered=code;slot.innerHTML='';var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox');f.setAttribute('scrolling','no');f.srcdoc='<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}</style></head><body>'+code+'</body></html>';slot.appendChild(f);}
+  function renderBanner(force){var slot=document.getElementById('bannerInner');if(!slot)return;var code=(CFG.bannerCode||'').trim();if(!CFG.bannerEnabled||!code){slot.innerHTML='<span class="banner-empty">Banner Ad</span>';bannerRendered='';return;}if(!force&&bannerRendered===code)return;bannerRendered=code;slot.innerHTML='';var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox');f.setAttribute('scrolling','no');f.srcdoc='<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff}</style></head><body>'+code+'</body></html>';slot.appendChild(f);}
   function applySettingsToUi() {
     var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
     var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
