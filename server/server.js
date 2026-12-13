@@ -1398,6 +1398,24 @@ app.post('/admin/settings', async (req, res) => {
   return res.json(Object.assign({}, SETTINGS_DEFAULTS, upd.data));
 });
 
+
+// ---- Bot welcome (/start webhook) ----
+app.post('/telegram-webhook', async (req, res) => {
+  res.json({ ok: true });
+  try {
+    const msg = req.body && req.body.message;
+    if (!msg || !msg.chat || !msg.text || !msg.text.startsWith('/start')) return;
+    const name = (msg.from && msg.from.first_name) || 'বন্ধু';
+    const caption = '🎉 <b>ProfitWay-তে স্বাগতম, ' + name + '!</b>\n\n💰 প্রতিদিন অ্যাড দেখে, টাস্ক করে আর অফার সম্পন্ন করে আয় করুন — সম্পূর্ণ ফ্রি, কোনো বিনিয়োগ নেই!\n\n🎁 ডেইলি চেক-ইন বোনাস\n👥 রেফারে আজীবন ৫% কমিশন\n🏆 লিডারবোর্ড আর মিশন বোনাস\n💸 বিকাশ / নগদ / রকেটে উইথড্র\n\n👇 নিচের বাটনে চাপ দিয়ে আয় শুরু করুন!';
+    const form = new FormData();
+    form.append('chat_id', String(msg.chat.id));
+    form.append('photo', new Blob([Buffer.from(require('./welcome-banner.js'), 'base64')], { type: 'image/jpeg' }), 'welcome.jpg');
+    form.append('caption', caption); form.append('parse_mode', 'HTML');
+    form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: 'https://jrkamrul85.github.io/profitway/' } }], [{ text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
+    await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
+  } catch (e) { console.error('webhook', e.message); }
+});
+
 if (require.main === module) {
   app.listen(PORT, () => console.log('ProfitWay server listening on :' + PORT));
 }
