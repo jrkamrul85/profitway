@@ -309,7 +309,7 @@ function pubCached(k){const c=pubCache[k];return c&&Date.now()-c.at<30000?c.val:
 function pubStore(k,v){pubCache[k]={val:v,at:Date.now()};}
 function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCache=null;}
 const SETTINGS_DEFAULTS = {
-  offerwall_user_share_percent: 50, offerwall_unit_verified: true, offerwall_manual_approval: false,
+  offerwall_user_share_percent: 65, offerwall_unit_verified: true, offerwall_manual_approval: false,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
   withdraw_fee_percent: 0, withdraw_presets: '100,200,500',
@@ -328,7 +328,7 @@ async function getSettings() {
     missions_enabled: true, mission_bonus_10: 0.50, mission_bonus_50: 1.00, mission_bonus_100: 2.00,
     leaderboard_enabled: true, leaderboard_prize_enabled: false, leaderboard_prize_amount: 0,
     offerwall_enabled: false, offerwall_project_id: '', offerwall_max_reward: 5.00,
-    offerwall_user_share_percent: 50, offerwall_unit_verified: true, offerwall_manual_approval: false,
+    offerwall_user_share_percent: 65, offerwall_unit_verified: true, offerwall_manual_approval: false,
     levels_enabled: true, banner_enabled: false, banner_code: ''
   });
 }
