@@ -327,7 +327,7 @@ async function getSettings() {
     leaderboard_enabled: true, leaderboard_prize_enabled: false, leaderboard_prize_amount: 0,
     offerwall_enabled: false, offerwall_project_id: '', offerwall_max_reward: 5.00,
     offerwall_user_share_percent: 40, offerwall_unit_verified: false, offerwall_manual_approval: true,
-    levels_enabled: true
+    levels_enabled: true, banner_enabled: false, banner_code: ''
   });
 }
 async function getOrCreateUser(telegramId, extra, req) {
@@ -627,7 +627,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   res.setHeader('Cache-Control', 'public, max-age=30');
@@ -1378,7 +1378,7 @@ app.get('/admin/settings', async (req, res) => {
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds'];
+  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
   patch.updated_at = new Date().toISOString();

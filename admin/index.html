@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=25">
+<link rel="stylesheet" href="styles.css?v=26">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -263,6 +263,11 @@
           <label class="check"><input type="checkbox" id="sRecharge" checked><span class="m-dot" style="background:#0d9488">📱</span><span><b>মোবাইল রিচার্জ</b><span>Any operator</span></span></label>
           <label class="check"><input type="checkbox" id="sBinance" checked><span class="m-dot" style="background:#f0b90b;color:#422006">B</span><span><b>Binance</b><span>USDT wallet</span></span></label>
         </div>
+        <div class="sec-label">📢 ব্যানার অ্যাড (নিচের ব্যানার)</div>
+        <label class="check"><input type="checkbox" id="sBanner"><span><b>ব্যানার অ্যাড চালু</b><span>মোবাইলে 320×50 সাইজ সবচেয়ে ভালো চলে; responsive কোড হলে বড় স্ক্রিনে 728×90 দেখাবে।</span></span></label>
+        <label>ব্যানার অ্যাড কোড (HTML/JS)</label>
+        <textarea id="sBannerCode" rows="5" placeholder="অ্যাড নেটওয়ার্কের ব্যানার কোড এখানে পেস্ট করুন" style="width:100%;font-family:monospace"></textarea>
+        <p class="muted">কোড বদলালে সেভ করুন — ইউজার অ্যাপে নিজে নিজে আপডেট হবে। খালি রাখলে ব্যানার দেখাবে না।</p>
         <button class="btn" style="margin-top:18px" onclick="saveSettings()">💾 সেটিংস সেভ করুন</button>
         <div class="msg" id="settingsMsg"></div>
       </div>
@@ -320,6 +325,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=25"></script>
+<script src="admin.js?v=26"></script>
 </body>
 </html>

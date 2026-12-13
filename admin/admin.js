@@ -296,7 +296,7 @@
       };
       set('sReward', s.reward_per_ad); set('sHour', s.hourly_limit); set('sDay', s.daily_limit);
       set('sMinWd', s.min_withdraw); set('sRefPct', s.referral_percent); set('sRefAds', s.referral_verify_ads);
-      set('sCooldown', s.ad_cooldown_seconds); set('sGigapub', s.gigapub_enabled);
+      set('sCooldown', s.ad_cooldown_seconds); set('sGigapub', s.gigapub_enabled); set('sBanner', s.banner_enabled); var bc=document.getElementById('sBannerCode'); if(bc) bc.value=s.banner_code||'';
       set('sVpn', s.vpn_block); set('sBdAllowed', s.bd_allowed); set('sMissions', s.missions_enabled);
       set('sM10', s.mission_bonus_10); set('sM50', s.mission_bonus_50); set('sM100', s.mission_bonus_100);
       set('sLb', s.leaderboard_enabled); set('sLbPrize', s.leaderboard_prize_enabled);
@@ -618,7 +618,7 @@
         referral_percent: parseFloat(document.getElementById('sRefPct').value),
         referral_verify_ads: parseInt(document.getElementById('sRefAds').value, 10),
         ad_cooldown_seconds: parseInt(document.getElementById('sCooldown').value, 10),
-        gigapub_enabled: document.getElementById('sGigapub').checked,
+        gigapub_enabled: document.getElementById('sGigapub').checked, banner_enabled: document.getElementById('sBanner').checked, banner_code: document.getElementById('sBannerCode').value,
         vpn_block: document.getElementById('sVpn').checked,
         bd_allowed: document.getElementById('sBdAllowed').checked,
         missions_enabled: document.getElementById('sMissions').checked,
