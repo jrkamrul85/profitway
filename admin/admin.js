@@ -295,7 +295,7 @@
         if (e && v !== undefined) { if (e.type === 'checkbox') e.checked = !!v; else e.value = v; }
       };
       set('sReward', s.reward_per_ad); set('sHour', s.hourly_limit); set('sDay', s.daily_limit);
-      set('sMinWd', s.min_withdraw); set('sRefPct', s.referral_percent); set('sRefAds', s.referral_verify_ads);
+      set('sMinWd', s.min_withdraw); set('sRefPct', s.referral_percent); set('sRefAds', s.referral_verify_ads); set('sRefMileOn', s.ref_milestone_enabled !== false); set('sRefT1C', s.ref_tier1_count); set('sRefT1B', s.ref_tier1_bonus); set('sRefT2C', s.ref_tier2_count); set('sRefT2B', s.ref_tier2_bonus); set('sRefT3C', s.ref_tier3_count); set('sRefT3B', s.ref_tier3_bonus);
       set('sCooldown', s.ad_cooldown_seconds); set('sGigapub', s.gigapub_enabled); set('sBanner', s.banner_enabled); var bc=document.getElementById('sBannerCode'); if(bc) bc.value=s.banner_code||'';
       set('sVpn', s.vpn_block); set('sBdAllowed', s.bd_allowed); set('sMissions', s.missions_enabled);
       set('sM10', s.mission_bonus_10); set('sM50', s.mission_bonus_50); set('sM100', s.mission_bonus_100);
@@ -616,7 +616,7 @@
         daily_limit: parseInt(document.getElementById('sDay').value, 10),
         min_withdraw: parseFloat(document.getElementById('sMinWd').value),
         referral_percent: parseFloat(document.getElementById('sRefPct').value),
-        referral_verify_ads: parseInt(document.getElementById('sRefAds').value, 10),
+        referral_verify_ads: parseInt(document.getElementById('sRefAds').value, 10), ref_milestone_enabled: document.getElementById('sRefMileOn').checked, ref_tier1_count: parseInt(document.getElementById('sRefT1C').value,10), ref_tier1_bonus: parseFloat(document.getElementById('sRefT1B').value), ref_tier2_count: parseInt(document.getElementById('sRefT2C').value,10), ref_tier2_bonus: parseFloat(document.getElementById('sRefT2B').value), ref_tier3_count: parseInt(document.getElementById('sRefT3C').value,10), ref_tier3_bonus: parseFloat(document.getElementById('sRefT3B').value),
         ad_cooldown_seconds: parseInt(document.getElementById('sCooldown').value, 10),
         gigapub_enabled: document.getElementById('sGigapub').checked, banner_enabled: document.getElementById('sBanner').checked, banner_code: document.getElementById('sBannerCode').value,
         vpn_block: document.getElementById('sVpn').checked,

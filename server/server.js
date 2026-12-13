@@ -312,7 +312,9 @@ const SETTINGS_DEFAULTS = {
   offerwall_user_share_percent: 40, offerwall_unit_verified: false, offerwall_manual_approval: true,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
-  withdraw_fee_percent: 0, withdraw_presets: '100,200,500'
+  withdraw_fee_percent: 0, withdraw_presets: '100,200,500',
+  ref_milestone_enabled: true, ref_tier1_count: 10, ref_tier1_bonus: 20,
+  ref_tier2_count: 20, ref_tier2_bonus: 50, ref_tier3_count: 50, ref_tier3_bonus: 200
 };
 let settingsCache = null, settingsCacheAt = 0;
 async function getSettings() {
@@ -627,7 +629,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   res.setHeader('Cache-Control', 'public, max-age=30');
@@ -696,8 +698,32 @@ app.post('/ad-reward', async (req, res) => {
       ]);
     }
   }
+  if (wantRef) { try { await checkRefMilestones(user.referred_by, settings); } catch(e){} }
   return res.json({ credited: true, balance: newBalance, total_ads: newTotal });
 });
+
+
+// Referral milestone bonus: tiered one-time bonus on VERIFIED referrals.
+function refTiers(s){return [1,2,3].map(i=>({tier:i,count:Number(s['ref_tier'+i+'_count']||0),bonus:Number(s['ref_tier'+i+'_bonus']||0)})).filter(t=>t.count>0&&t.bonus>0);}
+async function checkRefMilestones(referrerId, settings){
+  if(settings.ref_milestone_enabled===false) return [];
+  const tiers=refTiers(settings); if(!tiers.length) return [];
+  const v=await supabase.from('referrals').select('id',{count:'exact',head:true}).eq('referrer_id',referrerId).eq('verified',true);
+  if(v.error) return [];
+  const verified=v.count||0, credited=[];
+  for(const t of tiers){
+    if(verified<t.count) continue;
+    const ins=await supabase.from('referral_milestone_claims').insert({telegram_id:referrerId,tier:t.tier,verified_count:t.count,amount:t.bonus});
+    if(ins.error) continue; // unique = already claimed / table missing
+    const u=await supabase.from('users').select('balance,referral_earned').eq('telegram_id',referrerId).single();
+    if(u.data){
+      await supabase.from('users').update({balance:Math.round((Number(u.data.balance||0)+t.bonus)*100)/100,referral_earned:Math.round((Number(u.data.referral_earned||0)+t.bonus)*100)/100}).eq('telegram_id',referrerId);
+      await supabase.from('transactions').insert({telegram_id:referrerId,kind:'referral_milestone',amount:t.bonus,label:'Referral milestone bonus ('+t.count+' verified)',status:'credited'});
+      credited.push(t);
+    }
+  }
+  return credited;
+}
 
 // ---- 3. Withdraw request ----
 app.post('/withdraw-request', async (req, res) => {
@@ -761,6 +787,9 @@ app.post('/me', async (req, res) => {
       }
     }
   } catch (e) { /* non-fatal */ }
+  try { await checkRefMilestones(telegram_id, settings); } catch(e){}
+  const claims = await supabase.from('referral_milestone_claims').select('tier,amount').eq('telegram_id', telegram_id);
+  const claimedTiers = (claims.data||[]).map(c=>c.tier);
   const refs = await supabase.from('referrals').select('verified, commission_earned').eq('referrer_id', telegram_id);
   const refRows = refs.data || [];
   const checkinRows = await supabase.from('checkins').select('checkin_date, day_number').eq('telegram_id', telegram_id).order('checkin_date', { ascending: false }).limit(7);
@@ -775,6 +804,7 @@ app.post('/me', async (req, res) => {
     referral_count: refRows.length,
     referral_verified: refRows.filter(r => r.verified).length,
     referral_earned: Number(user.referral_earned || 0),
+    ref_milestones: refTiers(settings).map(t=>({tier:t.tier,count:t.count,bonus:t.bonus,claimed:claimedTiers.includes(t.tier)})),
     checkins: (checkinRows.data || []).map(r => r.checkin_date),
     checkin_streak: checkinRows.data && checkinRows.data.length ? checkinRows.data[0].day_number : 0
   });
@@ -1378,7 +1408,7 @@ app.get('/admin/settings', async (req, res) => {
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code'];
+  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
   patch.updated_at = new Date().toISOString();
