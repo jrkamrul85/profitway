@@ -639,7 +639,6 @@
     apiPost('/missions/claim', { mission_key: key }).then(function (res) {
       var b = res.body || {};
       if (b.error === 'bd_not_allowed') { showGateMsg('missionMsg'); return; }
-      if (b.credited || b.pending || b.duplicate) owQueueRemove(data.rewardId);
       if (b.credited) {
         state.balance = b.balance;
         pushHistory('Mission bonus', b.bonus, 'Credited');
@@ -716,7 +715,7 @@
       var drain = function (list) { (Array.isArray(list) ? list : (list && list.rewards) || []).forEach(handleOwClaim); };
       if (p && typeof p.then === 'function') p.then(drain).catch(function () {}).then(done); else { drain(p); done(); }
       if (typeof offerwallSdk.getRewards === 'function') offerwallSdk.getRewards().then(function (list) {
-        (list || []).filter(function (r) { return r.status === 1; }).forEach(function (r) {
+        (list || []).filter(function (r) { return r.status === 1 || r.status === 2; }).forEach(function (r) {
           if (r.hash) handleOwClaim(r);
           else if (typeof offerwallSdk.claimReward === 'function') offerwallSdk.claimReward(r.rewardId).then(function (res) { if (res && res.success) handleOwClaim(res); }).catch(function () {});
         });
@@ -799,6 +798,8 @@
       window.loadOfferWallSDK({ projectId: CFG.offerwallProjectId }).then(function (sdk) {
         offerwallSdk = sdk; offerwallLoading = false;
         sdk.on('rewardClaim', handleOwClaim);
+        try { sdk.on('closed', drainOwPending); } catch (e) {}
+        setInterval(drainOwPending, 30000);
         drainOwPending();
         refreshOwOffers();
       }).catch(function () { offerwallLoading = false; owEmpty(); });
