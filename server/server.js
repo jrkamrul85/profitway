@@ -766,13 +766,14 @@ app.post('/me', async (req, res) => {
   let extra = null;
   const refId = Number(referred_by);
   if (refId && refId !== Number(telegram_id)) {
-    const { data: existing } = await supabase.from('users').select('telegram_id').eq('telegram_id', telegram_id).single();
-    if (!existing) {
+    const { data: existing } = await supabase.from('users').select('telegram_id,referred_by').eq('telegram_id', telegram_id).single();
+    if (!existing || !existing.referred_by) {
       const { data: referrer } = await supabase.from('users').select('telegram_id').eq('telegram_id', refId).single();
       if (referrer) extra = { referred_by: refId };
     }
   }
   const user = await getOrCreateUser(telegram_id, extra, req);
+  if (user && extra && Number(user.referred_by) !== refId) { await supabase.from('users').update({referred_by:refId}).eq('telegram_id',telegram_id); user.referred_by=refId; }
   if (user && extra && Number(user.referred_by) === refId) {
     await supabase.from('referrals').insert({ referrer_id: refId, referred_id: telegram_id }).then(function () {}, function () {});
   }
@@ -1113,9 +1114,12 @@ app.get('/admin/referral', async (req, res) => {
   const [refs, claims, users] = await Promise.all([
     supabase.from('referrals').select('referrer_id,referred_id,verified,commission_earned,created_at').order('created_at',{ascending:false}).limit(10000),
     supabase.from('referral_milestone_claims').select('telegram_id,tier,amount,created_at').limit(10000),
-    supabase.from('users').select('telegram_id,name,username,referral_earned').limit(10000)
+    supabase.from('users').select('telegram_id,name,username,referral_earned,referred_by,created_at').limit(10000)
   ]);
   const R=refs.data||[], C=claims.data||[], U={}; (users.data||[]).forEach(u=>U[u.telegram_id]=u);
+  const seen=new Set(R.map(r=>r.referred_id));
+  (users.data||[]).forEach(u=>{ if(u.referred_by && !seen.has(u.telegram_id)) R.push({referrer_id:u.referred_by,referred_id:u.telegram_id,verified:false,commission_earned:0,created_at:u.created_at}); });
+  R.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   const by={};
   R.forEach(r=>{const b=by[r.referrer_id]=by[r.referrer_id]||{telegram_id:r.referrer_id,total:0,verified:0,commission:0};b.total++;if(r.verified)b.verified++;b.commission+=Number(r.commission_earned||0);});
   const top=Object.values(by).sort((a,b)=>b.verified-a.verified||b.total-a.total).slice(0,10).map(b=>({...b,name:(U[b.telegram_id]||{}).name||'',username:(U[b.telegram_id]||{}).username||'',commission:Math.round(b.commission*100)/100,earned:Number((U[b.telegram_id]||{}).referral_earned||0)}));
