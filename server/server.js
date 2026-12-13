@@ -260,6 +260,30 @@ async function currentCountry(req) {
     return null;
   }
 }
+// Per-event country (2026-12-14): stamp the country resolved from THIS
+// credit request onto the reward/ledger row, so admin History shows where
+// each reward was earned (fine/refund per country later) instead of only
+// users.country (last visit). country_source: 'event' | 'user_fallback'
+// (stored user country, approximate) | 'unknown'. If migration_event_country
+// has not run yet, retry without the columns so credits never break.
+async function eventCountry(req, user) {
+  const c = req ? await currentCountry(req) : null;
+  if (c) return { country: c, country_source: 'event' };
+  if (user && user.country) return { country: user.country, country_source: 'user_fallback' };
+  return { country: null, country_source: 'unknown' };
+}
+async function insertEvent(table, row, req, user, opts) {
+  const ec = (opts && opts.country) ? opts.country : await eventCountry(req, user);
+  async function run(r) {
+    let q = supabase.from(table).insert(r);
+    if (opts && opts.select) q = q.select();
+    if (opts && opts.single) q = q.single();
+    return q;
+  }
+  let res = await run({ ...row, ...ec });
+  if (res.error && /country/.test(res.error.message || '')) res = await run(row);
+  return res;
+}
 async function countryBlocked(user, settings, req) {
   if (settings && settings.bd_allowed) return false;
   const country = await currentCountry(req);
@@ -423,9 +447,9 @@ app.post('/task-complete', async (req, res) => {
     if (created.error) return res.status(500).json({ ok: false, error: created.error.message });
     task = created.data;
   }
-  const ins = await supabase.from('task_completions').insert({
+  const ins = await insertEvent('task_completions', {
     telegram_id, task_id: task.id, reward: Number(task.reward || 1.00), status: 'credited'
-  }).select().single();
+  }, req, user, { select: true, single: true });
   if (ins.error) {
     if (isUniqueViolation(ins.error)) return res.json({ ok: true, credited: false, duplicate: true, task_id: task.id, joined: true, status: m.status, balance: Number(user.balance || 0) });
     return res.status(500).json({ ok: false, error: ins.error.message });
@@ -477,15 +501,15 @@ app.post('/task-revoke-check', async (req, res) => {
     if (!m.ok) continue; // API error: skip, do not punish the user.
     if (m.status === 'left' || m.status === 'kicked') {
       const amount = Number(c.reward || 1.00);
-      const u = await supabase.from('users').select('balance').eq('telegram_id', c.telegram_id).single();
+      const u = await supabase.from('users').select('balance, country').eq('telegram_id', c.telegram_id).single();
       if (!u.data) continue;
       const newBalance = Math.max(0, Math.round((Number(u.data.balance || 0) - amount) * 100) / 100);
       await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', c.telegram_id);
       await supabase.from('task_completions').update({ status: 'revoked', revoked_at: new Date().toISOString() }).eq('telegram_id', c.telegram_id).eq('task_id', c.task_id);
-      await supabase.from('transactions').insert({
+      await insertEvent('transactions', {
         telegram_id: c.telegram_id, kind: 'task_revoke', amount: -amount,
         label: 'Channel leave — task reward revoked', status: 'revoked', ref_id: c.task_id
-      });
+      }, null, u.data);
       revoked.push({ telegram_id: c.telegram_id, task_id: c.task_id, amount });
     }
   }
@@ -577,9 +601,9 @@ app.post('/web-visit/start', async (req, res) => {
       .update({ created_at: new Date().toISOString() }).eq('id', existing.data.id);
     return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: taskWaitSeconds(task, settings) });
   }
-  const ins = await supabase.from('task_completions').insert({
+  const ins = await insertEvent('task_completions', {
     telegram_id, task_id: task.id, reward: Number(task.reward || WEB_VISIT_REWARD), status: 'started'
-  });
+  }, req, user);
   if (ins.error && !isUniqueViolation(ins.error)) return res.status(500).json({ ok: false, error: ins.error.message });
   return res.json({ ok: true, started: true, task_id: task.id, url, wait_seconds: taskWaitSeconds(task, settings) });
 });
@@ -605,8 +629,13 @@ app.post('/web-visit/verify', async (req, res) => {
     return res.json({ ok: false, error: 'too_early', remaining_seconds: waitSeconds - elapsed });
   }
   // Flip started -> credited exactly once (status guard prevents double credit).
-  const upd = await supabase.from('task_completions')
-    .update({ status: 'credited' }).eq('id', comp.id).eq('status', 'started').select().single();
+  const ecWv = await eventCountry(req, user);
+  let upd = await supabase.from('task_completions')
+    .update({ status: 'credited', ...ecWv }).eq('id', comp.id).eq('status', 'started').select().single();
+  if (upd.error && /country/.test(upd.error.message || '')) {
+    upd = await supabase.from('task_completions')
+      .update({ status: 'credited' }).eq('id', comp.id).eq('status', 'started').select().single();
+  }
   if (upd.error || !upd.data) return res.json({ ok: true, credited: false, duplicate: true, balance: Number(user.balance || 0) });
   const reward = Number(task.reward || WEB_VISIT_REWARD);
   const newBalance = Math.round((Number(user.balance || 0) + reward) * 100) / 100;
@@ -670,7 +699,7 @@ app.post('/ad-reward', async (req, res) => {
 
   // NEVER trust a client-sent amount — admin settings decide the reward.
   const credit = Math.round(Number(settings.reward_per_ad) * 100) / 100;
-  const ev = await supabase.from('ad_events').insert({ telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' });
+  const ev = await insertEvent('ad_events', { telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' }, req, user);
   // Race safety: two identical requests in flight can both pass the
   // pre-check above; the DB unique constraint on reward_id then rejects
   // the second insert — that is a DUPLICATE, not a 500.
@@ -716,10 +745,10 @@ async function checkRefMilestones(referrerId, settings){
     if(verified<t.count) continue;
     const ins=await supabase.from('referral_milestone_claims').insert({telegram_id:referrerId,tier:t.tier,verified_count:t.count,amount:t.bonus});
     if(ins.error) continue; // unique = already claimed / table missing
-    const u=await supabase.from('users').select('balance,referral_earned').eq('telegram_id',referrerId).single();
+    const u=await supabase.from('users').select('balance,referral_earned,country').eq('telegram_id',referrerId).single();
     if(u.data){
       await supabase.from('users').update({balance:Math.round((Number(u.data.balance||0)+t.bonus)*100)/100,referral_earned:Math.round((Number(u.data.referral_earned||0)+t.bonus)*100)/100}).eq('telegram_id',referrerId);
-      await supabase.from('transactions').insert({telegram_id:referrerId,kind:'referral_milestone',amount:t.bonus,label:'Referral milestone bonus ('+t.count+' verified)',status:'credited'});
+      await insertEvent('transactions',{telegram_id:referrerId,kind:'referral_milestone',amount:t.bonus,label:'Referral milestone bonus ('+t.count+' verified)',status:'credited'},null,u.data);
       credited.push(t);
     }
   }
@@ -745,7 +774,7 @@ app.post('/withdraw-request', async (req, res) => {
   const feePct = Number(settings.withdraw_fee_percent || 0);
   const feeNote = feePct > 0 ? ('Fee ' + feePct + '% = ৳' + (Number(amount) * feePct / 100).toFixed(2) + ', payout ৳' + (Number(amount) * (100 - feePct) / 100).toFixed(2)) : null;
   const nameNote = account_name ? ('Withdrawal name: ' + String(account_name).slice(0, 80)) : null;
-  const ins = await supabase.from('withdrawals').insert({ telegram_id, amount: Math.round(Number(amount) * 100) / 100, method: String(method).toLowerCase(), account, status: 'pending', admin_note: [nameNote, feeNote].filter(Boolean).join(' · ') || null }).select().single();
+  const ins = await insertEvent('withdrawals', { telegram_id, amount: Math.round(Number(amount) * 100) / 100, method: String(method).toLowerCase(), account, status: 'pending', admin_note: [nameNote, feeNote].filter(Boolean).join(' · ') || null }, req, user, { select: true, single: true });
   if (ins.error) return res.status(500).json({ ok: false, error: ins.error.message });
   const newBalance = Math.round((Number(user.balance) - Number(amount)) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', telegram_id);
@@ -831,7 +860,7 @@ app.post('/checkin', async (req, res) => {
   if (last && last.checkin_date === today) return res.json({ credited: false, duplicate: true, balance: Number(user.balance || 0), streak: last.day_number });
   const streak = last && last.checkin_date === yesterday ? Math.min(7, (last.day_number || 0) + 1) : 1;
   const reward = rewards[Math.min(streak - 1, rewards.length - 1)] || 0;
-  const ins = await supabase.from('checkins').insert({ telegram_id, checkin_date: today, day_number: streak, reward });
+  const ins = await insertEvent('checkins', { telegram_id, checkin_date: today, day_number: streak, reward }, req, user);
   if (ins.error) {
     if (isUniqueViolation(ins.error)) return res.json({ credited: false, duplicate: true, balance: Number(user.balance || 0) });
     return res.status(500).json({ credited: false, error: ins.error.message });
@@ -886,7 +915,7 @@ app.post('/missions/claim', async (req, res) => {
   // Idempotency: unique (telegram_id, mission_key, claim_date) — a second
   // claim the same day fails on the constraint instead of double-paying.
   const today = new Date().toISOString().slice(0, 10);
-  const ins = await supabase.from('mission_claims').insert({ telegram_id, mission_key, claim_date: today, reward: mission.bonus }).select().single();
+  const ins = await insertEvent('mission_claims', { telegram_id, mission_key, claim_date: today, reward: mission.bonus }, req, user, { select: true, single: true });
   if (ins.error) return res.json({ credited: false, duplicate: true, error: 'already claimed today' });
   const newBalance = Math.round((Number(user.balance || 0) + mission.bonus) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', telegram_id);
@@ -967,7 +996,7 @@ app.post('/offerwall-reward', async (req, res) => {
       if (!upd0.error && upd0.data && upd0.data.length && credit0 > 0) {
         const nb0 = Math.round((Number(user.balance || 0) + credit0) * 100) / 100;
         await supabase.from('users').update({ balance: nb0, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-        await supabase.from('transactions').insert({ telegram_id, kind: 'offerwall', amount: credit0, label: 'OfferWall task', status: 'credited' });
+        await insertEvent('transactions', { telegram_id, kind: 'offerwall', amount: credit0, label: 'OfferWall task', status: 'credited' }, req, user);
         return res.json({ credited: true, amount: credit0, balance: nb0 });
       }
     }
@@ -983,13 +1012,13 @@ app.post('/offerwall-reward', async (req, res) => {
   const manual = settings.offerwall_manual_approval !== false || !unitVerified;
   const rowStatus = manual ? 'pending' : 'credited';
   const description = String((req.body || {}).description || '').slice(0, 200) || null;
-  let ins = await supabase.from('offerwall_rewards').insert({
+  let ins = await insertEvent('offerwall_rewards', {
     telegram_id, reward_id, amount: credit, raw_amount: raw,
     user_share_percent: share, provider: 'gigapub', status: rowStatus, description
-  });
+  }, req, user);
   if (ins.error && /column|schema cache/i.test(ins.error.message || '')) {
     // migration_offerwall.sql not run yet — old columns only.
-    ins = await supabase.from('offerwall_rewards').insert({ telegram_id, reward_id, amount: credit, provider: 'gigapub', status: rowStatus });
+    ins = await insertEvent('offerwall_rewards', { telegram_id, reward_id, amount: credit, provider: 'gigapub', status: rowStatus }, req, user);
   }
   if (ins.error) {
     if (isUniqueViolation(ins.error)) return res.json({ credited: false, duplicate: true });
@@ -1000,10 +1029,10 @@ app.post('/offerwall-reward', async (req, res) => {
   await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
   // Append-only ledger row (admin History reads offerwall_rewards itself,
   // so this is the audit trail, not a second display entry).
-  await supabase.from('transactions').insert({
+  await insertEvent('transactions', {
     telegram_id, kind: 'offerwall', amount: credit,
     label: 'OfferWall task', status: 'credited'
-  });
+  }, req, user);
   return res.json({ credited: true, amount: credit, balance: newBalance });
 });
 
@@ -1061,13 +1090,13 @@ app.post('/admin/offerwall/:id/approve', async (req, res) => {
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   if (!upd.data || !upd.data.length) return res.json({ ok: true, duplicate: true });
   const credit = Number(row.amount || 0);
-  const uq = await supabase.from('users').select('balance').eq('telegram_id', row.telegram_id).single();
+  const uq = await supabase.from('users').select('balance, country').eq('telegram_id', row.telegram_id).single();
   const newBalance = Math.round((Number((uq.data || {}).balance || 0) + credit) * 100) / 100;
   await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', row.telegram_id);
-  await supabase.from('transactions').insert({
+  await insertEvent('transactions', {
     telegram_id: row.telegram_id, kind: 'offerwall', amount: credit,
     label: 'OfferWall task', status: 'credited'
-  });
+  }, null, uq.data, row.country ? { country: { country: row.country, country_source: row.country_source || 'event' } } : null);
   return res.json({ ok: true, credited: credit, balance: newBalance });
 });
 app.post('/admin/offerwall/:id/reject', async (req, res) => {
@@ -1158,15 +1187,15 @@ app.post('/admin/users/:id/balance', async (req, res) => {
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const amount = Number(req.body && req.body.amount);
   if (!isFinite(amount) || amount === 0) return res.status(400).json({ error: 'non-zero amount required' });
-  const { data: user } = await supabase.from('users').select('telegram_id, balance').eq('telegram_id', req.params.id).single();
+  const { data: user } = await supabase.from('users').select('telegram_id, balance, country').eq('telegram_id', req.params.id).single();
   if (!user) return res.status(404).json({ error: 'user not found' });
   const newBalance = Math.max(0, Math.round((Number(user.balance || 0) + amount) * 100) / 100);
   const upd = await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', req.params.id);
   if (upd.error) return res.status(500).json({ error: upd.error.message });
-  await supabase.from('transactions').insert({
+  await insertEvent('transactions', {
     telegram_id: Number(req.params.id), kind: 'adjustment', amount,
     label: 'Admin adjustment', status: 'credited'
-  });
+  }, null, user);
   return res.json({ ok: true, telegram_id: Number(req.params.id), amount, balance: newBalance });
 });
 // Withdrawals list (optional ?status=pending|approved|rejected|paid).
@@ -1207,8 +1236,8 @@ app.post('/history', async (req, res) => {
   await pull('ad_events', r => ({ type: 'Ad reward', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }));
   await pull('checkins', r => ({ type: 'Check-in', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('mission_claims', r => ({ type: 'Mission bonus', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
-  await pull('withdrawals', r => ({ type: 'Withdraw ' + (r.method || ''), amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at }));
-  await pull('offerwall_rewards', r => ({ type: 'OfferWall task', amount: Number(r.amount || 0), status: r.status || 'pending', date: r.created_at }));
+  await pull('withdrawals', r => ({ type: 'Withdraw ' + (r.method || ''), amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  await pull('offerwall_rewards', r => ({ type: 'OfferWall task', amount: Number(r.amount || 0), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
   await pull('transactions', r => r.kind === 'offerwall' ? null : ({ type: r.label || 'Transaction', amount: Number(r.amount || 0), status: r.status || '', date: r.created_at }));
   rows.sort((a, b) => new Date(b.date) - new Date(a.date));
   return res.json({ history: rows.slice(0, 50) });
@@ -1227,12 +1256,21 @@ app.get('/admin/history', async (req, res) => {
     const { data } = await q;
     for (const r of data || []) rows.push(map(r));
   }
-  if (!type || type === 'ad') await pull('ad_events', r => ({ type: 'ad', label: 'অ্যাড রিওয়ার্ড', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'credited', date: r.created_at }));
-  if (!type || type === 'checkin') await pull('checkins', r => ({ type: 'checkin', label: 'ডেইলি চেক-ইন', telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: 'credited', date: r.created_at }));
-  if (!type || type === 'mission') await pull('mission_claims', r => ({ type: 'mission', label: 'মিশন — ' + r.mission_key, telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: 'credited', date: r.created_at }));
-  if (!type || type === 'offerwall') await pull('offerwall_rewards', r => ({ type: 'ad', label: 'OfferWall', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'credited', date: r.created_at }));
-  if (!type || type === 'withdraw') await pull('withdrawals', r => ({ type: 'withdraw', label: 'উইথড্র — ' + (r.method || ''), telegram_id: r.telegram_id, amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at }));
-  if (!type || type === 'revoke') await pull('transactions', r => ({ type: 'revoke', label: r.label || 'Revoked', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'revoked', date: r.created_at }));
+  if (!type || type === 'ad') await pull('ad_events', r => ({ type: 'ad', label: 'অ্যাড রিওয়ার্ড', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'credited', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  if (!type || type === 'checkin') await pull('checkins', r => ({ type: 'checkin', label: 'ডেইলি চেক-ইন', telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: 'credited', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  if (!type || type === 'mission') await pull('mission_claims', r => ({ type: 'mission', label: 'মিশন — ' + r.mission_key, telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: 'credited', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  if (!type || type === 'offerwall') await pull('offerwall_rewards', r => ({ type: 'ad', label: 'OfferWall', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'credited', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  if (!type || type === 'withdraw') await pull('withdrawals', r => ({ type: 'withdraw', label: 'উইথড্র — ' + (r.method || ''), telegram_id: r.telegram_id, amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  if (!type || type === 'task') await pull('task_completions', r => ({ type: 'task', label: 'টাস্ক রিওয়ার্ড', telegram_id: r.telegram_id, amount: Number(r.reward || 0), status: r.status || 'credited', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  if (!type || type === 'revoke') await pull('transactions', r => ({ type: 'revoke', label: r.label || 'Revoked', telegram_id: r.telegram_id, amount: Number(r.amount || 0), status: r.status || 'revoked', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  // Rows predating per-event country: fall back to the user's stored
+  // country, marked 'user_fallback' so admin knows it is approximate.
+  const needIds = [...new Set(rows.filter(r => !r.country).map(r => r.telegram_id).filter(Boolean))];
+  if (needIds.length) {
+    const { data: us } = await supabase.from('users').select('telegram_id, country').in('telegram_id', needIds);
+    const byId = {}; (us || []).forEach(u => { byId[u.telegram_id] = u.country; });
+    rows.forEach(r => { if (!r.country && byId[r.telegram_id]) { r.country = byId[r.telegram_id]; r.country_source = 'user_fallback'; } });
+  }
   rows.sort((a, b) => new Date(b.date) - new Date(a.date));
   return res.json({ history: rows.slice(0, limit) });
 });

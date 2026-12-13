@@ -136,6 +136,28 @@
     set('wdSumTotal', '৳' + sum(src).toFixed(2));
     set('wdSumTotalCount', src.length);
   }
+
+  // Bangla date/time in Asia/Dhaka (raw ISO from server must never show in admin).
+  var BN_MONTHS = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
+  function bnNum(n) { return String(n).replace(/\d/g, function (d) { return '০১২৩৪৫৬৭৮৯'[d]; }); }
+  function dhakaParts(v) {
+    if (!v) return null;
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return null;
+    try {
+      var p = {};
+      new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+      return { y: +p.year, mo: +p.month, da: +p.day, h: +p.hour % 24, mi: p.minute };
+    } catch (e) { return null; }
+  }
+  function fmtBnDate(v) { var p = dhakaParts(v); return p ? bnNum(p.da) + ' ' + BN_MONTHS[p.mo - 1] + ' ' + bnNum(p.y) : '—'; }
+  function fmtBnTime(v) {
+    var p = dhakaParts(v); if (!p) return '';
+    var period = p.h < 4 ? 'রাত' : p.h < 6 ? 'ভোর' : p.h < 12 ? 'সকাল' : p.h < 16 ? 'দুপুর' : p.h < 18 ? 'বিকেল' : p.h < 20 ? 'সন্ধ্যা' : 'রাত';
+    return period + ' ' + bnNum(p.h % 12 || 12) + ':' + bnNum(p.mi);
+  }
+  function fmtBnDT(v) { var p = dhakaParts(v); return p ? fmtBnDate(v) + ' · ' + fmtBnTime(v) : '—'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   // Country display: flag emoji + name + code (e.g. 🇧🇩 Bangladesh · BD).
   // Stored value is an ISO code from IP lookup; unknown/empty -> 🌍 অজানা.
@@ -301,7 +323,7 @@
       if(d.top&&d.top.length) document.getElementById('refTopTable').innerHTML='<div class="ref-wrap"><table class="ref-table"><tr><th>#</th><th>রেফারার</th><th>মোট</th><th>ভেরিফায়েড</th><th>কমিশন</th><th>মোট আয়</th></tr>'+
         d.top.map(function(t,i){return '<tr><td>'+(i+1)+'</td><td>'+nm(t.name,t.username,t.telegram_id)+'</td><td>'+t.total+'</td><td><span class="badge-ok">'+t.verified+'</span></td><td>৳'+Number(t.commission).toFixed(2)+'</td><td>৳'+Number(t.earned).toFixed(2)+'</td></tr>';}).join('')+'</table></div>';
       if(d.recent&&d.recent.length) document.getElementById('refRecentTable').innerHTML='<div class="ref-wrap"><table class="ref-table"><tr><th>রেফারার</th><th>রেফার করা ইউজার</th><th>স্ট্যাটাস</th><th>কমিশন</th><th>তারিখ</th></tr>'+
-        d.recent.map(function(r){return '<tr><td>'+esc(r.referrer_name||r.referrer_id)+'</td><td>'+esc(r.referred_name||r.referred_id)+'</td><td>'+(r.verified?'<span class="badge-ok">✅ ভেরিফায়েড</span>':'<span class="badge-wait">⏳ বাকি</span>')+'</td><td>৳'+Number(r.commission_earned||0).toFixed(2)+'</td><td>'+new Date(r.created_at).toLocaleDateString('bn-BD')+'</td></tr>';}).join('')+'</table></div>';
+        d.recent.map(function(r){return '<tr><td>'+esc(r.referrer_name||r.referrer_id)+'</td><td>'+esc(r.referred_name||r.referred_id)+'</td><td>'+(r.verified?'<span class="badge-ok">✅ ভেরিফায়েড</span>':'<span class="badge-wait">⏳ বাকি</span>')+'</td><td>৳'+Number(r.commission_earned||0).toFixed(2)+'</td><td>'+fmtBnDate(r.created_at)+'</td></tr>';}).join('')+'</table></div>';
     }).catch(function(){});
   }
   function loadLiveUsers() {
@@ -425,7 +447,7 @@
       '<div><small>মোট অ্যাড</small><b>' + (u.total_ads || 0) + '</b></div>' +
       '<div><small>দেশ</small><b>' + countryLabel(u.country) + '</b></div>' +
       '<div><small>স্ট্যাটাস</small><b>' + (u.banned ? '🚫 Banned' : '✅ Active') + '</b></div>' +
-      '<div><small>জয়েন</small><b>' + esc(u.created_at ? new Date(u.created_at).toLocaleDateString('bn-BD') : '—') + '</b></div>' +
+      '<div><small>জয়েন</small><b>' + esc(fmtBnDate(u.created_at)) + '</b></div>' +
       '<div><small>রেফারার</small><b>' + esc(u.referred_by || '—') + '</b></div>' +
       '</div>',
       '📜 হিস্টোরি দেখুন',
@@ -455,7 +477,7 @@
       if (mNote) wdName = mNote[1].trim();
       var dispName = wdName || w.user_name || 'User';
       var dt = w.requested_at || w.created_at;
-      var dtTxt = dt ? new Date(dt).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+      var dtTxt = fmtBnDT(dt);
       return '<div class="row-item wd-grid"><div class="row-ic c-avatar ' + methodClass(w.method) + '">' + esc(methodLabel(w.method).charAt(0)) + '</div>' +
         '<div class="row-body c-name"><div class="row-title">👤 ' + esc(dispName) + '</div>' +
         '<div class="row-sub">' + (wdName && w.user_name && wdName !== w.user_name ? esc(w.user_name) + ' · ' : '') + 'ID ' + w.telegram_id + ' · #' + w.id + '</div></div>' +
@@ -528,7 +550,7 @@
         : '<div class="row-actions c-actions"></div>';
       return '<div class="row-item ow-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
         '<div class="row-body c-name"><div class="row-title">' + esc(r.name || 'User') + ' <span class="muted">@' + esc(r.username || '') + '</span></div>' +
-        '<div class="row-sub">' + esc(r.description || 'OfferWall task') + ' · ID ' + r.telegram_id + ' · 🕐 ' + esc(r.created_at || '—') + '</div></div>' +
+        '<div class="row-sub">' + esc(r.description || 'OfferWall task') + ' · ID ' + r.telegram_id + ' · 🕐 ' + esc(fmtBnDT(r.created_at)) + '</div></div>' +
         '<div class="row-amt c-amt">৳' + Number(r.amount || 0).toFixed(2) + '</div>' +
         '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
     }).join('') || '<div class="empty"><div class="big">🎁</div><b>কোনো OfferWall কাজ নেই।</b>ইউজার কাজ শেষ করলেই এখানে আসবে।</div>';
@@ -609,7 +631,7 @@
       if (histFilter === 'withdraw' && h.type !== 'withdraw') return false;
       if (histFilter === 'refer' && h.type !== 'refer') return false;
       if (histFilter === 'mission' && h.type !== 'mission') return false;
-      if (q && !(String(h.telegram_id).includes(q) || ((h.name || nameOf(h.telegram_id)) || '').toLowerCase().includes(q))) return false;
+      if (q && !(String(h.telegram_id).includes(q) || ((h.name || nameOf(h.telegram_id)) || '').toLowerCase().includes(q) || countryInfo(h.country).label.toLowerCase().includes(q))) return false;
       return true;
     });
     var count = document.getElementById('histCount');
@@ -622,9 +644,9 @@
       var cls = h.amount >= 0 ? '' : 'neg';
       var sign = h.amount >= 0 ? '+' : '−';
       return '<div class="row-item hist-grid"><div class="row-ic">' + histIcon(h.type) + '</div>' +
-        '<div class="row-body c-date"><div class="row-title">🕐 ' + esc(h.date) + '</div></div>' +
+        '<div class="row-body c-date"><div class="row-title">📅 ' + esc(fmtBnDate(h.date)) + '</div><div class="row-sub">🕐 ' + esc(fmtBnTime(h.date)) + '</div></div>' +
         '<div class="row-body c-name"><div class="row-title">' + esc(h.name || nameOf(h.telegram_id) || 'User') + '</div>' +
-        '<div class="row-sub">ID ' + h.telegram_id + '</div></div>' +
+        '<div class="row-sub">ID ' + h.telegram_id + ' · ' + countryLabel(h.country) + (h.country && h.country_source === 'user_fallback' ? ' <span title="ইভেন্টের সময়ের দেশ রেকর্ড ছিল না — ইউজারের সংরক্ষিত দেশ দেখানো হচ্ছে">(আনুমানিক)</span>' : '') + '</div></div>' +
         '<div class="c-type"><div class="row-title" style="font-size:13.5px">' + esc(h.label) + '</div>' +
         '<div class="row-sub">' + histTypeLabel(h.type) + '</div></div>' +
         '<div class="row-amt c-amt ' + cls + '">' + sign + '৳' + Math.abs(h.amount).toFixed(2) + '</div>' +

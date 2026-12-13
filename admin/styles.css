@@ -509,3 +509,51 @@ input::placeholder,textarea::placeholder{color:#71808f}
 .badge-wait{background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
 
 .ref-toggle input{width:auto!important;height:auto;vertical-align:middle}
+
+/* Users table must stay grid (later .row-item flex rule squeezed name to letter-by-letter, 2026-12-14).
+   Same pattern as withdrawals: fixed min-width table, sideways scroll on narrow/desktop-mode screens. */
+.users-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px}
+.users-inner{min-width:940px}
+.row-item.users-grid,.row-head.users-grid{display:grid;grid-template-columns:44px minmax(220px,1.6fr) 140px 64px 84px 92px 224px;align-items:center;gap:12px}
+.users-grid>*{min-width:0}
+.users-grid .c-name{min-width:220px}
+.users-grid .row-title,.users-grid .row-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal}
+.users-grid .c-country{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.users-grid .c-ads{white-space:nowrap}
+.users-grid .c-actions{white-space:nowrap;justify-self:end}
+@media (max-width:760px){
+  .users-scroll{overflow-x:visible;padding-bottom:0}
+  .users-inner{min-width:0}
+  .row-head.users-grid{display:none}
+  .row-item.users-grid{grid-template-columns:44px minmax(0,1fr) auto;gap:10px 12px}
+  .users-grid .c-name{min-width:0}
+  .users-grid .c-country,.users-grid .c-ads{display:none}
+  .users-grid .c-status{grid-column:2;justify-self:start}
+  .users-grid .c-actions{grid-column:2/4;justify-self:start;white-space:normal;flex-wrap:wrap}
+}
+
+/* History/OfferWall rows must stay grid too (same flex-override squeeze as Users). */
+.hist-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px}
+.hist-inner{min-width:860px}
+.row-item.hist-grid,.row-head.hist-grid{display:grid;grid-template-columns:44px 150px minmax(170px,1.3fr) minmax(150px,1.2fr) 100px 112px;align-items:center;gap:12px}
+.hist-grid>*{min-width:0}
+.hist-grid .row-title,.hist-grid .row-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal}
+.row-item.ow-grid{display:grid;grid-template-columns:44px minmax(170px,1.7fr) 108px 96px 176px;align-items:center;gap:14px}
+.ow-grid>*{min-width:0}
+.ow-grid .row-title,.ow-grid .row-sub{overflow-wrap:normal;word-break:normal}
+@media (max-width:760px){
+  .hist-scroll{overflow-x:visible;padding-bottom:0}
+  .hist-inner{min-width:0}
+  .row-head.hist-grid{display:none}
+  .row-item.hist-grid{grid-template-columns:44px minmax(0,1fr) auto;gap:6px 12px}
+  .hist-grid .c-type{display:none}
+  .hist-grid .c-name{grid-row:1;grid-column:2}
+  .hist-grid .c-amt{grid-row:1;grid-column:3}
+  .hist-grid .c-date{display:block;grid-row:2;grid-column:2}
+  .hist-grid .c-date .row-title,.hist-grid .c-date .row-sub{display:inline}
+  .hist-grid .c-date .row-sub{margin-left:8px}
+  .hist-grid .c-status{grid-row:3;grid-column:2;justify-self:start}
+  .row-item.ow-grid{grid-template-columns:44px minmax(0,1fr) auto;gap:8px 12px}
+  .ow-grid .c-status{grid-column:2;justify-self:start}
+  .ow-grid .c-actions{grid-column:3;justify-self:end}
+}
