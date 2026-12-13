@@ -129,7 +129,7 @@
     var top = document.querySelector('header.top');
     if (top) top.style.display = (name === 'home') ? '' : 'none';
     var hn = document.getElementById('homeNotice');
-    if (hn) hn.style.display = (name === 'home' && state.allowed !== false) ? '' : 'none';
+    if (hn) hn.style.display = (name === 'home' && state.allowed !== false && hn.textContent.trim()) ? '' : 'none';
     document.querySelectorAll('nav.bottom button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-screen') === name);
     });
@@ -365,7 +365,7 @@
       if (el) el.style.display = blocked ? '' : 'none';
     });
     var hn = document.getElementById('homeNotice');
-    if (hn && currentScreen === 'home') hn.style.display = blocked ? 'none' : '';
+    if (hn && currentScreen === 'home') hn.style.display = (!blocked && hn.textContent.trim()) ? '' : 'none';
   }
   function gateMessage() {
     state.allowed = false; renderVpnGate();
@@ -582,7 +582,7 @@
         fetch(CFG.apiBase + '/notices/latest?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) {
           if (j && j.notice && (j.notice.title || j.notice.body)) {
             var hn = document.getElementById('homeNotice');
-            if (hn) hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — ');
+            if (hn) { hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — '); hn.style.display = ''; }
           }
         }).catch(function () {});
       }
@@ -1318,4 +1318,151 @@
   // Parallel start: settings, profile and tasks fetch together (fast open).
   loadSettings(); loadMe(); loadTasks();
   maybeShowOfferwall();
+
+  // ---- language toggle: Bangla / English (persisted on device) ----
+  var PW_LANG_KEY = 'pw_lang';
+  var PW_EN = {
+    'বিজ্ঞাপন দেখুন · টাস্ক করুন · আয় করুন':'Watch ads · Do tasks · Earn money',
+    'দেখুন ও আয় করুন':'Watch & Earn','বন্ধু আনলেই কমিশন':'Commission for bringing friends',
+    'সহজ উইথড্র':'Easy withdraw','শুরু করুন':'Get Started','আসসালামু আলাইকুম':'Welcome',
+    'VPN চালু করুন':'Turn on VPN',
+    '💰 মোট ব্যালেন্স':'💰 Total Balance','মোট ব্যালেন্স':'Total Balance',
+    '🎬 আজকের অ্যাড':"🎬 Today's Ads",'✨ আজকের আয়':"✨ Today's Earnings",
+    '💸 উইথড্র করুন':'💸 Withdraw','ডেইলি বোনাস':'Daily Bonus','নিন':'Claim',
+    'দ্রুত মেনু':'Quick Menu','প্রতি ভিডিও আয়':'Earn per video','TG টাস্ক':'TG Tasks',
+    'জয়েনে ৳1.00':'৳1.00 per join','ওয়েব ভিজিট':'Web Visit','ভিজিটে ৳0.30':'৳0.30 per visit',
+    'লিডারবোর্ড':'Leaderboard','সেরা আয়কারী':'Top earners','রেফার':'Refer','৫% কমিশন':'5% commission',
+    'উইথড্র':'Withdraw','মিনিমাম ৳100':'Minimum ৳100','কাজ শেষে বড় রিওয়ার্ড':'Big rewards for tasks',
+    'সাপোর্ট':'Support','FAQ ও সাহায্য':'FAQ & help','সাম্প্রতিক লেনদেন':'Recent Transactions',
+    'সব দেখুন ›':'See all ›','আর্ন — টাস্কসমূহ':'Earn — Tasks','ভিডিও বিজ্ঞাপন দেখুন':'Watch video ads',
+    'প্রতি অ্যাড':'per ad','বিজ্ঞাপন দেখতে নিচের বাটন চাপুন':'Tap the button below to watch the ad',
+    'এই ঘণ্টায় বাকি':'Left this hour','আজ বাকি':'Left today',
+    'অ্যাড পুরো শেষ না হলে বা ফেইল হলে কোনো রিওয়ার্ড নেই — সফল হলেই সার্ভার থেকে রিওয়ার্ড আসে।':'No reward if the ad is not completed or fails — reward comes from the server only on success.',
+    '▶ বিজ্ঞাপন দেখুন':'▶ Watch Ad','ডেইলি চেক-ইন':'Daily Check-in',
+    'প্রতিদিন লগইন করলেই বোনাস':'Bonus for daily login','আজকের বোনাস':"Today's bonus",
+    'চেক-ইন করুন':'Check in','চ্যানেল/গ্রুপে জয়েন করুন':'Join channel/group','প্রতি জয়েন':'per join',
+    'টাস্ক দেখুন':'View tasks','পার্টনার সাইটে ৩০ সেকেন্ড থাকুন':'Stay 30 seconds on partner site',
+    'প্রতি ভিজিট':'per visit','ভিজিট করুন':'Visit','ডেইলি মিশন':'Daily Missions',
+    'অ্যাড দেখে মিশন শেষ করুন':'Complete missions by watching ads','দিনে সর্বোচ্চ':'Daily max',
+    'মিশন দেখুন':'View missions','প্রতি অ্যাডে রিওয়ার্ড, ঘণ্টায় ও দিনে অ্যাডের লিমিট উপরে দেখানো হয়েছে।':'Per-ad reward and hourly/daily ad limits are shown above.',
+    'টানা ৭ দিন এলেই বড় বোনাস':'Big bonus for 7 days in a row','বর্তমান স্ট্রিক':'Current streak',
+    'এই সপ্তাহে পেয়েছেন':'Earned this week','একদিন মিস করলে স্ট্রিক আবার দিন ১ থেকে শুরু হবে।':'Miss a day and the streak restarts from day 1.',
+    'আজকের চেক-ইন করুন':"Do today's check-in",
+    'আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ ৳3.50 বাড়তি।':'Watch ads today to finish missions. Bonus is verified by the server from your real ad count — once a day. Up to ৳3.50 extra daily.',
+    'সপ্তাহের সেরা আয়কারী':'Top earners of the week','সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)।':'Top 10 of the week (by ad count).',
+    'টাস্ক':'Tasks','জয়েন ও ভিজিট করে আয় করুন':'Earn by joining & visiting',
+    'জয়েন করুন':'Join','Verify করুন':'Verify',
+    'আগে চ্যানেলে জয়েন করুন, তারপর Verify চাপুন। জয়েন না করে Verify চাপলে রিওয়ার্ড মিলবে না।':'Join the channel first, then tap Verify. No reward if you verify without joining.',
+    'কাজ শেষ করুন, বড় রিওয়ার্ড পান':'Finish tasks, get big rewards',
+    'অ্যাড দেখার বাইরে বাড়তি আয়':'Extra income beyond ads','কীভাবে কাজ করে':'How it works',
+    'কাজ বেছে নিন':'Pick a task','কাজটা শেষ করুন':'Finish the task','যাচাই হলেই টাকা':'Paid after verification',
+    'অফার খোঁজা হচ্ছে…':'Looking for offers…','এক মুহূর্ত অপেক্ষা করুন।':'Please wait a moment.',
+    '🎁 অফারের তালিকা খুলুন':'🎁 Open offer list',
+    'অফার দেশ অনুযায়ী বদলায় — আপনার দেশে অফার না থাকলে তালিকা খালি দেখাবে। রিওয়ার্ড শুধু যাচাই হওয়া সম্পূর্ণ কাজের জন্যই দেওয়া হয়।':'Offers vary by country — the list may be empty if no offers are available in yours. Rewards are paid only for verified completed tasks.',
+    'রেফার করুন':'Refer Friends','বন্ধুদের আনুন, ৫% কমিশন পান':'Bring friends, earn 5% commission',
+    'রেফার কমিশন':'Referral commission','৫% কমিশন':'5% Commission','কপি করুন':'Copy','শেয়ার করুন':'Share',
+    'মোট রেফার':'Total referrals','ভেরিফায়েড':'Verified','রেফার আয়':'Referral earnings',
+    '🎯 রেফার চ্যালেঞ্জ — মাইলস্টোন বোনাস':'🎯 Referral Challenge — Milestone Bonus',
+    'রেফারে কত আয় হতে পারে? 💸':'How much can referrals earn? 💸',
+    '১০ জন সক্রিয় রেফার':'10 active referrals','৫০ জন সক্রিয় রেফার':'50 active referrals','১০০ জন সক্রিয় রেফার':'100 active referrals',
+    'আপনার টিম':'Your Team','এখনো কোনো রেফার নেই':'No referrals yet',
+    'রেফার লিংক শেয়ার করলেই আপনার টিম এখানে দেখা যাবে।':'Share your referral link and your team will appear here.',
+    'মিনিমাম ৳100 · প্রিসেট ৳100/200/500 · অনুমোদনের পর পেমেন্ট':'Minimum ৳100 · Presets ৳100/200/500 · Paid after approval',
+    'পেমেন্ট মেথড':'Payment Method','বিকাশ':'bKash','নগদ':'Nagad','রকেট':'Rocket','মোবাইল রিচার্জ':'Mobile Recharge','আরও…':'More…',
+    '👤 উইথড্রল নাম':'👤 Withdrawal Name','📱 পেমেন্ট মেথডের অ্যাড্রেস / নম্বর':'📱 Payment address / number',
+    'পরিমাণ বেছে নিন':'Choose amount','💰 পরিমাণ (৳)':'💰 Amount (৳)','রিকোয়েস্ট পাঠান':'Send Request',
+    'উইথড্র হিস্টোরি':'Withdrawal History','লেনদেন হিস্টোরি':'Transaction History',
+    'সব আয় ও উইথড্রের হিসাব':'All earnings & withdrawals','মোট আয়':'Total earned','মোট উইথড্র':'Total withdrawn',
+    'লেনদেন':'Transactions','সব':'All','আয়':'Income','মিশন':'Missions',
+    'ব্যালেন্স':'Balance','মোট অ্যাড':'Total ads','📂 আমার অ্যাকাউন্ট':'📂 My Account',
+    'পেমেন্ট তথ্য':'Payment Info','নোটিফিকেশন':'Notifications','🎨 থিম':'🎨 Theme',
+    'লাল':'Red','সবুজ':'Green','নীল':'Blue','পিংক':'Pink','⚙️ অন্যান্য':'⚙️ Other',
+    'সাপোর্ট ও FAQ':'Support & FAQ','সেটিংস':'Settings','✏️ পেমেন্ট তথ্য':'✏️ Payment Info',
+    'উইথড্রের সময় অটো-ফিল হবে':'Auto-filled at withdraw','সেভ করুন':'Save',
+    'সব খবর এক জায়গায়':'All updates in one place','হোমে ফিরুন':'Back to Home',
+    'সাহায্য ও সাধারণ প্রশ্ন':'Help & common questions','ProfitWay সাপোর্ট':'ProfitWay Support',
+    'টেলিগ্রাম চ্যানেলে জয়েন করুন':'Join Telegram Channel','সাপোর্টে মেসেজ করুন':'Message Support',
+    'ভাষা, নোটিফিকেশন ও আইনি তথ্য':'Language, notifications & legal','⚙️ সাধারণ':'⚙️ General',
+    'নোটিফিকেশন · চালু':'Notifications · On','আইনি':'Legal','শর্তাবলি':'Terms','গোপনীয়তা নীতি':'Privacy Policy',
+    'হোম':'Home','আর্ন':'Earn','প্রোফাইল':'Profile','ভাষা · বাংলা':'Language · English',
+    'যে নামে টাকা নেবেন':'Name for payment','প্রতিদিন লগইন করলেই ৳0.50':'৳0.50 for daily login',
+    'লেভেল 1':'Level 1','লগইন:':'Login:','এখন কোনো টাস্ক নেই':'No tasks right now',
+    'সব টাস্ক শেষ অথবা নতুন টাস্ক আসেনি। ততক্ষণ Watch & Earn করে আয় করুন।':'All tasks done or no new tasks yet. Earn with Watch & Earn meanwhile.',
+    'Watch & Earn-এ যান':'Go to Watch & Earn',
+    '💸 উইথড্র কিভাবে পাবো?':'💸 How do I withdraw?','👥 রেফারে কত আয় করা যায়?':'👥 How much can referrals earn?',
+    '🎁 রিওয়ার্ড আসেনি কেন?':'🎁 Why no reward?','📣 চ্যানেল টাস্কে Verify ফেইল হচ্ছে কেন?':'📣 Why does channel Verify fail?',
+    '🛡️ VPN ব্যবহার করা যাবে?':'🛡️ Can I use VPN?','⚡ আয় বাড়ানোর সেরা উপায় কী?':'⚡ Best way to earn more?',
+    '🧱 OfferWall থেকে কত আয় হয়?':'🧱 How much from OfferWall?','💰 দিনে মোট কত আয় করা সম্ভব?':'💰 Total daily earning?',
+    '😴 ঘুমিয়ে থাকলেও কি আয় হয়?':'😴 Earn while sleeping?','🧮 কাজ না করেও একজনের সমান আয় — কীভাবে?':'🧮 Earn like one person without working — how?',
+    '📅 ডেইলি চেক-ইনে কী পাই?':'📅 Daily check-in rewards?','🎯 ডেইলি মিশন বোনাস কী?':'🎯 What is mission bonus?',
+    '🌐 ওয়েব ভিজিট টাস্কে আয় কেমন?':'🌐 Web visit earnings?','🏅 লিডারবোর্ডে থাকলে কী লাভ?':'🏅 Leaderboard benefits?',
+    '🆓 এখানে কি টাকা বিনিয়োগ করতে হয়?':'🆓 Any investment needed?','⏰ উইথড্রের টাকা কখন পাবো?':'⏰ When is withdraw paid?',
+    '👑 লেভেল বাড়লে কী হয়?':'👑 Level benefits?'
+  };
+  var PW_SUB = [
+    ['আজ:','Today:'],['এই ঘণ্টায়:','This hour:'],['লেভেল','Level'],['দিন','days'],
+    ['সেভ হয়েছে','Saved'],['রিওয়ার্ড যোগ হয়েছে','Reward added'],['অভিনন্দন','Congratulations'],
+    ['আর ','Only '],['জন হলেই','more referrals for'],['চলমান ধাপ','Current step'],
+    ['সম্পন্ন','Completed'],['অপেক্ষমাণ','Pending'],['অনুমোদিত','Approved'],['বাতিল','Rejected'],
+    ['আজকের','Today'],['গতকাল','Yesterday']
+  ];
+  var PW_REV = {}; Object.keys(PW_EN).forEach(function(k){ PW_REV[PW_EN[k]] = k; });
+  var pwLang = 'bn';
+  try { pwLang = localStorage.getItem(PW_LANG_KEY) === 'en' ? 'en' : 'bn'; } catch (e) {}
+  var pwApplying = false;
+  function pwTranslateStr(s, toEn) {
+    var map = toEn ? PW_EN : PW_REV;
+    var t = s.trim();
+    if (map[t]) return s.replace(t, map[t]);
+    var out = s;
+    PW_SUB.forEach(function(p){
+      var from = toEn ? p[0] : p[1], to = toEn ? p[1] : p[0];
+      if (out.indexOf(from) >= 0) out = out.split(from).join(to);
+    });
+    return out;
+  }
+  function pwApplyLang() {
+    if (pwApplying) return; pwApplying = true;
+    var toEn = pwLang === 'en';
+    try {
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: function(n){
+          var p = n.parentElement;
+          if (!p || p.closest('script,style,#homeNotice,.banner-slot')) return NodeFilter.FILTER_REJECT;
+          return n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      });
+      var nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(function(n){ var v = pwTranslateStr(n.nodeValue, toEn); if (v !== n.nodeValue) n.nodeValue = v; });
+      document.querySelectorAll('input[placeholder]').forEach(function(inp){
+        var v = pwTranslateStr(inp.getAttribute('placeholder'), toEn);
+        inp.setAttribute('placeholder', v);
+      });
+      document.documentElement.lang = toEn ? 'en' : 'bn';
+      document.querySelectorAll('[data-lang-pick]').forEach(function(b){
+        b.classList.toggle('selected', b.getAttribute('data-lang-pick') === pwLang);
+      });
+      var lbl = document.querySelector('[data-lang-label]');
+      if (lbl) lbl.textContent = toEn ? 'Language · English' : 'ভাষা · বাংলা';
+    } catch (e) {}
+    pwApplying = false;
+  }
+  function pwSetLang(l) {
+    pwLang = l === 'en' ? 'en' : 'bn';
+    try { localStorage.setItem(PW_LANG_KEY, pwLang); } catch (e) {}
+    pwApplyLang();
+  }
+  window.setProfitWayLang = pwSetLang;
+  document.querySelectorAll('[data-lang-pick]').forEach(function(b){
+    b.addEventListener('click', function(){ pwSetLang(b.getAttribute('data-lang-pick')); });
+  });
+  // Dynamic renders (history, tasks, toasts) get translated too.
+  var pwTimer = null;
+  try {
+    new MutationObserver(function(){
+      if (pwLang !== 'en' || pwApplying) return;
+      clearTimeout(pwTimer); pwTimer = setTimeout(pwApplyLang, 120);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  } catch (e) {}
+  if (pwLang === 'en') pwApplyLang();
 })();

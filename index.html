@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=75">
+    <link rel="stylesheet" href="styles.css?v=76">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=75"></script>
+    <script src="config.js?v=76"></script>
     <script>
         (function() {
             // Do NOT paste any Gigapub login/password/token here.
@@ -59,7 +59,7 @@
             </div>
         </header>
 
-        <div class="notice" id="homeNotice" role="status">📢 স্বাগতম! প্রতিদিন ২০০টি অ্যাড দেখে আয় করুন — প্রতি অ্যাড ৳0.05–৳0.08।</div>
+        <div class="notice" id="homeNotice" role="status" style="display:none"></div>
 
         <section class="screen active" id="screen-home">
             <div class="vpn-gate-card" id="vpnGateHome" role="alert" style="display:none">
@@ -482,6 +482,9 @@
                 <button type="button" class="ml" onclick="showScreen('notif')"><span class="mi2">🔔</span>নোটিফিকেশন<span class="chev">›</span></button>
             </div>
 
+            <div class="sec-label">🌐 ভাষা / Language</div>
+            <div class="theme-grid"><button type="button" class="theme-opt lang-opt" data-lang-pick="bn"><span class="dot" style="background:#16a34a"></span>বাংলা</button><button type="button" class="theme-opt lang-opt" data-lang-pick="en"><span class="dot" style="background:#2563eb"></span>English</button></div>
+
             <div class="sec-label">🎨 থিম</div>
             <div class="theme-grid">
                 <button type="button" class="theme-opt" data-theme-pick="red"><span class="dot" style="background:#dc2626"></span>লাল</button>
@@ -573,7 +576,8 @@
 
             <div class="mini-label">⚙️ সাধারণ</div>
             <div class="menu-list">
-                <button type="button" class="ml"><span class="mi2">🌐</span>ভাষা · বাংলা<span class="chev">›</span></button>
+                <div class="ml" style="cursor:default"><span class="mi2">🌐</span><span data-lang-label>ভাষা · বাংলা</span></div>
+                <div class="theme-grid" style="margin:8px 0 4px;"><button type="button" class="theme-opt lang-opt" data-lang-pick="bn"><span class="dot" style="background:#16a34a"></span>বাংলা</button><button type="button" class="theme-opt lang-opt" data-lang-pick="en"><span class="dot" style="background:#2563eb"></span>English</button></div>
                 <button type="button" class="ml" onclick="showScreen('notif')"><span class="mi2">🔔</span>নোটিফিকেশন · চালু<span class="chev">›</span></button>
             </div>
 
@@ -613,6 +617,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=75"></script>
+    <script src="app.js?v=76"></script>
 </body>
 </html>
