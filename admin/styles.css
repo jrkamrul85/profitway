@@ -482,3 +482,9 @@ input:focus,select:focus,textarea:focus{
 @media (prefers-reduced-motion: reduce){
   .btn,.tabs button{ transition:none; }
 }
+
+/* Withdrawals table must stay grid (later .row-item flex rule broke name column) */
+.row-item.wd-grid{display:grid;grid-template-columns:44px minmax(170px,1.3fr) 130px 140px minmax(200px,1.3fr) 92px 100px 180px;align-items:center;gap:14px}
+.row-head.wd-grid{display:grid;grid-template-columns:44px minmax(170px,1.3fr) 130px 140px minmax(200px,1.3fr) 92px 100px 180px;gap:14px}
+.wd-grid .c-name{min-width:170px}
+.wd-grid .row-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal}
