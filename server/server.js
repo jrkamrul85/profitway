@@ -1107,6 +1107,23 @@ app.get('/admin/dashboard', async (req, res) => {
     by_country: byCountry
   });
 });
+app.get('/admin/referral', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const [refs, claims, users] = await Promise.all([
+    supabase.from('referrals').select('referrer_id,referred_id,verified,commission_earned,created_at').order('created_at',{ascending:false}).limit(10000),
+    supabase.from('referral_milestone_claims').select('telegram_id,tier,amount,created_at').limit(10000),
+    supabase.from('users').select('telegram_id,name,username,referral_earned').limit(10000)
+  ]);
+  const R=refs.data||[], C=claims.data||[], U={}; (users.data||[]).forEach(u=>U[u.telegram_id]=u);
+  const by={};
+  R.forEach(r=>{const b=by[r.referrer_id]=by[r.referrer_id]||{telegram_id:r.referrer_id,total:0,verified:0,commission:0};b.total++;if(r.verified)b.verified++;b.commission+=Number(r.commission_earned||0);});
+  const top=Object.values(by).sort((a,b)=>b.verified-a.verified||b.total-a.total).slice(0,10).map(b=>({...b,name:(U[b.telegram_id]||{}).name||'',username:(U[b.telegram_id]||{}).username||'',commission:Math.round(b.commission*100)/100,earned:Number((U[b.telegram_id]||{}).referral_earned||0)}));
+  const recent=R.slice(0,15).map(r=>({...r,referrer_name:(U[r.referrer_id]||{}).name||'',referred_name:(U[r.referred_id]||{}).name||''}));
+  return res.json({total:R.length,verified:R.filter(r=>r.verified).length,pending:R.filter(r=>!r.verified).length,
+    commission:Math.round(R.reduce((a,r)=>a+Number(r.commission_earned||0),0)*100)/100,
+    milestone_claims:C.length,milestone_paid:Math.round(C.reduce((a,c)=>a+Number(c.amount||0),0)*100)/100,top,recent});
+});
 // Users list (search by Telegram ID / name / username). Was demo-only in
 // the admin panel before this endpoint existed.
 app.get('/admin/users', async (req, res) => {

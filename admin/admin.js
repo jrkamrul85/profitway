@@ -274,7 +274,21 @@
   }
   var lastLiveLoad = 0;
   function loadLiveAll() { lastLiveLoad = Date.now();
-    loadLiveUsers(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings(); loadLiveOfferwall();
+    loadLiveUsers(); loadLiveReferral(); loadLiveWithdrawals(); loadLiveHistory(); loadLiveTasks(); loadLiveSettings(); loadLiveOfferwall();
+  }
+
+  function loadLiveReferral() {
+    adminFetch('/admin/referral').then(function (d) {
+      var set=function(id,v){var e=document.getElementById(id);if(e&&v!==undefined)e.textContent=v;};
+      set('refStatTotal',d.total); set('refStatVerified',d.verified); set('refStatPending',d.pending);
+      set('refStatEarned','৳'+Number(d.commission||0).toFixed(2));
+      set('refStatMile',(d.milestone_claims||0)+' · ৳'+Number(d.milestone_paid||0).toFixed(2));
+      var nm=function(n,u,id){return esc(n||'—')+(u?' <span style="color:var(--muted)">@'+esc(u)+'</span>':'')+'<div style="color:var(--muted);font-size:11.5px">ID '+id+'</div>';};
+      if(d.top&&d.top.length) document.getElementById('refTopTable').innerHTML='<div class="ref-wrap"><table class="ref-table"><tr><th>#</th><th>রেফারার</th><th>মোট</th><th>ভেরিফায়েড</th><th>কমিশন</th><th>মোট আয়</th></tr>'+
+        d.top.map(function(t,i){return '<tr><td>'+(i+1)+'</td><td>'+nm(t.name,t.username,t.telegram_id)+'</td><td>'+t.total+'</td><td><span class="badge-ok">'+t.verified+'</span></td><td>৳'+Number(t.commission).toFixed(2)+'</td><td>৳'+Number(t.earned).toFixed(2)+'</td></tr>';}).join('')+'</table></div>';
+      if(d.recent&&d.recent.length) document.getElementById('refRecentTable').innerHTML='<div class="ref-wrap"><table class="ref-table"><tr><th>রেফারার</th><th>রেফার করা ইউজার</th><th>স্ট্যাটাস</th><th>কমিশন</th><th>তারিখ</th></tr>'+
+        d.recent.map(function(r){return '<tr><td>'+esc(r.referrer_name||r.referrer_id)+'</td><td>'+esc(r.referred_name||r.referred_id)+'</td><td>'+(r.verified?'<span class="badge-ok">✅ ভেরিফায়েড</span>':'<span class="badge-wait">⏳ বাকি</span>')+'</td><td>৳'+Number(r.commission_earned||0).toFixed(2)+'</td><td>'+new Date(r.created_at).toLocaleDateString('bn-BD')+'</td></tr>';}).join('')+'</table></div>';
+    }).catch(function(){});
   }
   function loadLiveUsers() {
     adminFetch('/admin/users?limit=100').then(function (d) { live.users = d.users || []; renderUsers(); }).catch(function () {});

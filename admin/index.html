@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=31">
+<link rel="stylesheet" href="styles.css?v=32">
 </head>
 <body data-theme="red">
 <div class="shell">
@@ -138,23 +138,34 @@
     </section>
 
     <section id="tab-referral">
-      <div class="grid">
-        <div class="stat"><div class="ic-tile">👥</div><b id="refStatTotal">0</b><span>মোট রেফারেল · Total referrals</span></div>
-        <div class="stat hero"><div class="ic-tile">🎁</div><b id="refStatEarned">৳0</b><span>রেফারেল কমিশন মোট · Commission paid</span></div>
+      <div class="grid ref-stats">
+        <div class="stat"><div class="ic-tile">👥</div><b id="refStatTotal">0</b><span>মোট রেফারেল</span></div>
+        <div class="stat"><div class="ic-tile">✅</div><b id="refStatVerified">0</b><span>ভেরিফায়েড রেফার</span></div>
+        <div class="stat"><div class="ic-tile">⏳</div><b id="refStatPending">0</b><span>যাচাই বাকি</span></div>
+        <div class="stat hero"><div class="ic-tile">🎁</div><b id="refStatEarned">৳0</b><span>মোট কমিশন দেওয়া</span></div>
+        <div class="stat"><div class="ic-tile">🏆</div><b id="refStatMile">0</b><span>মাইলস্টোন বোনাস দেওয়া</span></div>
       </div>
       <div class="card">
-        <h3>🎁 রেফারেল সেটিংস</h3>
+        <h3>👑 সেরা রেফারার</h3>
+        <div class="card-sub">ভেরিফায়েড রেফার অনুযায়ী সেরা ১০ জন।</div>
+        <div id="refTopTable"><div class="empty"><div class="big">👥</div><b>এখনো রেফারেল নেই।</b></div></div>
+      </div>
+      <div class="card">
+        <h3>🕒 সাম্প্রতিক রেফারেল</h3>
+        <div id="refRecentTable"><div class="empty"><div class="big">🎁</div><b>এখনো রেফারেল নেই।</b></div></div>
+      </div>
+      <div class="card">
+        <h3>⚙️ রেফারেল সেটিংস</h3>
         <div class="card-sub">রেফার করা ইউজার নির্দিষ্ট অ্যাড দেখার পর থেকে রেফারার কমিশন পাবে।</div>
         <div class="form-grid">
           <div><label>রেফারেল কমিশন %</label><input id="sRefPct" type="number" value="5"></div>
           <div><label>রেফারেল যাচাই — সর্বনিম্ন অ্যাড</label><input id="sRefAds" type="number" value="100"></div>
-          <div><label>মাইলস্টোন বোনাস চালু</label><input id="sRefMileOn" type="checkbox" checked></div>
-          <div><label>ধাপ ১ — ভেরিফায়েড রেফার</label><input id="sRefT1C" type="number" value="10"></div>
-          <div><label>ধাপ ১ — বোনাস (৳)</label><input id="sRefT1B" type="number" step="0.01" value="20"></div>
-          <div><label>ধাপ ২ — ভেরিফায়েড রেফার</label><input id="sRefT2C" type="number" value="20"></div>
-          <div><label>ধাপ ২ — বোনাস (৳)</label><input id="sRefT2B" type="number" step="0.01" value="50"></div>
-          <div><label>ধাপ ৩ — ভেরিফায়েড রেফার</label><input id="sRefT3C" type="number" value="50"></div>
-          <div><label>ধাপ ৩ — বোনাস (৳)</label><input id="sRefT3B" type="number" step="0.01" value="200"></div>
+        </div>
+        <h4 class="ref-sub">🎯 মাইলস্টোন চ্যালেঞ্জ <label class="ref-toggle"><input id="sRefMileOn" type="checkbox" checked> চালু</label></h4>
+        <div class="ref-tiers">
+          <div class="ref-tier"><span>🎯 ধাপ ১</span><label>ভেরিফায়েড রেফার<input id="sRefT1C" type="number" value="10"></label><label>বোনাস (৳)<input id="sRefT1B" type="number" step="0.01" value="20"></label></div>
+          <div class="ref-tier"><span>🚀 ধাপ ২</span><label>ভেরিফায়েড রেফার<input id="sRefT2C" type="number" value="20"></label><label>বোনাস (৳)<input id="sRefT2B" type="number" step="0.01" value="50"></label></div>
+          <div class="ref-tier"><span>👑 ধাপ ৩</span><label>ভেরিফায়েড রেফার<input id="sRefT3C" type="number" value="50"></label><label>বোনাস (৳)<input id="sRefT3B" type="number" step="0.01" value="200"></label></div>
         </div>
         <button class="btn" style="margin-top:14px" onclick="saveSettings('referralMsg')">💾 রেফারেল সেটিংস সেভ করুন</button>
         <div class="msg" id="referralMsg"></div>
@@ -335,6 +346,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=31"></script>
+<script src="admin.js?v=32"></script>
 </body>
 </html>

@@ -495,3 +495,17 @@ input:focus,select:focus,textarea:focus{
 .btn.danger{background-image:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,0) 46%,rgba(0,0,0,.12)),linear-gradient(145deg,#ef4444,#b91c1c);color:#fff}
 .btn.ghost{background-image:linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,0) 55%);background-color:#fff;color:var(--brand-deep)}
 input::placeholder,textarea::placeholder{color:#71808f}
+
+.ref-sub{margin:18px 0 10px;font-size:15px}
+.ref-toggle{font-size:13px;font-weight:600;color:var(--muted);margin-left:8px;cursor:pointer}
+.ref-tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ref-tier{background:linear-gradient(160deg,#fff,var(--brand-soft,#fee2e2));border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.ref-tier span{font-weight:800}
+.ref-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.ref-table th{text-align:left;color:var(--muted);font-size:12px;padding:8px;border-bottom:2px solid var(--line);white-space:nowrap}
+.ref-table td{padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ref-wrap{overflow-x:auto}
+.badge-ok{background:#dcfce7;color:#166534;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
+.badge-wait{background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
+
+.ref-toggle input{width:auto!important;height:auto;vertical-align:middle}
