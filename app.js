@@ -139,6 +139,9 @@
     if (name === 'leaderboard') loadLeaderboard();
     if (name === 'offerwall') maybeShowOfferwall();
     if (name === 'withdraw' || name === 'history') refreshHistory();
+    if (name === 'home' || name === 'refer' || name === 'checkin' || name === 'profile') loadMe();
+    if (name === 'tasks' || name === 'earn') loadTasks();
+    if (name === 'home' || name === 'withdraw' || name === 'settings') loadSettings();
   }
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
