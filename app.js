@@ -782,8 +782,8 @@
         // after approval the next pending() drain confirms it.
         showMsg('offerwallMsg', '⏳ কাজ জমা হয়েছে — যাচাই শেষে রিওয়ার্ড ব্যালেন্সে যোগ হবে।', true);
       } else if (b.duplicate) {
-        // Already credited earlier — confirm so Gigapub stops re-sending it.
-        showMsg('offerwallMsg', 'এই কাজের রিওয়ার্ড আগেই যোগ হয়েছে।', false);
+        // Already credited earlier — confirm silently so Gigapub stops
+        // re-sending it; no message (drain on page load must stay quiet).
         try { offerwallSdk.confirmReward(data.rewardId, data.hash); } catch (e) { /* ignore */ }
       } else {
         // Not credited (e.g. unit not verified) — do NOT confirm; the claim
