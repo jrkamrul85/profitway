@@ -1449,18 +1449,17 @@ nav.bottom button.active span{
 .input-wrap input::placeholder{color:#71808f}
 .field input::placeholder,.field textarea::placeholder{color:#71808f}
 
-/* Referral challenge — premium 3D glassy */
-#refMilestones{position:relative;overflow:hidden;background:linear-gradient(145deg,var(--brand-mid),var(--brand-deep) 70%);border:1.5px solid rgba(245,197,66,.65);border-radius:22px;padding:16px!important;box-shadow:0 18px 34px -14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.45),inset 0 -14px 28px rgba(0,0,0,.22);color:#fff}
-#refMilestones::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.28),transparent 42%),radial-gradient(circle at 88% -10%,rgba(245,197,66,.55),transparent 42%);pointer-events:none}
-#refMilestones::after{content:"";position:absolute;right:-40px;bottom:-62px;width:160px;height:160px;border-radius:50%;border:24px solid rgba(255,255,255,.10);pointer-events:none}
+/* Referral challenge — crisp vibrant, compact */
+#refMilestones{position:relative;overflow:hidden;background:linear-gradient(150deg,var(--brand) 0%,var(--brand-mid) 45%,var(--brand-deep) 115%);border:1.5px solid #f5c542;border-radius:20px;padding:12px!important;box-shadow:0 14px 26px -12px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.55);color:#fff}
+#refMilestones::after{content:"";position:absolute;right:-46px;bottom:-70px;width:140px;height:140px;border-radius:50%;border:20px solid rgba(255,255,255,.14);pointer-events:none}
 #refMilestones>*{position:relative;z-index:1}
-#refMilestones .mile-intro{color:#ffe9a8!important;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.35)}
-#refMilestones .mile-row{display:flex;gap:12px;align-items:center;background:linear-gradient(160deg,rgba(255,255,255,.24),rgba(255,255,255,.08));border:1px solid rgba(255,255,255,.35);border-radius:16px;padding:12px;margin-top:10px;box-shadow:0 10px 20px -10px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.5);backdrop-filter:blur(6px)}
-#refMilestones .mile-row.next{border-color:#f5c542;box-shadow:0 12px 24px -10px rgba(0,0,0,.55),0 0 0 1px rgba(245,197,66,.55),inset 0 1px 0 rgba(255,255,255,.6)}
-#refMilestones .mile-ic{width:46px;height:46px;flex:none;display:grid;place-items:center;font-size:23px;border-radius:14px;background:linear-gradient(145deg,#ffe27a,#f59e0b);box-shadow:0 8px 16px -6px rgba(0,0,0,.55),inset 0 2px 3px rgba(255,255,255,.8),inset 0 -4px 8px rgba(146,64,14,.45)}
+#refMilestones .mile-intro{color:#fff!important;font-weight:700}
+#refMilestones .mile-row{display:flex;gap:10px;align-items:center;background:#ffffff;border:1px solid rgba(255,255,255,.9);border-radius:14px;padding:9px 10px;margin-top:8px;box-shadow:0 8px 16px -8px rgba(0,0,0,.45)}
+#refMilestones .mile-row.next{outline:2px solid #f5c542;outline-offset:-2px}
+#refMilestones .mile-ic{width:38px;height:38px;flex:none;display:grid;place-items:center;font-size:19px;border-radius:11px;background:linear-gradient(145deg,#ffd94d,#f59e0b);box-shadow:0 6px 12px -5px rgba(0,0,0,.5),inset 0 2px 3px rgba(255,255,255,.85)}
 #refMilestones .mile-txt{flex:1;min-width:0}
-#refMilestones .mile-txt b{color:#fff;font-family:"Baloo Da 2","Hind Siliguri",sans-serif;font-size:15.5px;text-shadow:0 1px 3px rgba(0,0,0,.4)}
-#refMilestones .mile-txt small{color:#ffe9a8;display:block;font-weight:600}
-#refMilestones .mile-badge{flex:none;background:linear-gradient(145deg,#ffe27a,#f59e0b);color:#451a03;font-weight:800;font-size:11px;padding:5px 9px;border-radius:999px;box-shadow:0 6px 12px -5px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.85)}
-#refMilestones .progress{height:9px;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.25);border-radius:999px;overflow:hidden;margin-top:7px;box-shadow:inset 0 2px 4px rgba(0,0,0,.45)}
-#refMilestones .progress i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#fde68a);border-radius:999px;box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+#refMilestones .mile-txt b{color:var(--ink);font-family:"Baloo Da 2","Hind Siliguri",sans-serif;font-size:14.5px}
+#refMilestones .mile-txt small{color:#8a5a00;display:block;font-weight:700;font-size:12px}
+#refMilestones .mile-badge{flex:none;background:linear-gradient(145deg,#ffd94d,#f59e0b);color:#451a03;font-weight:800;font-size:10.5px;padding:4px 8px;border-radius:999px}
+#refMilestones .progress{height:8px;background:#f1e3c2;border-radius:999px;overflow:hidden;margin-top:5px}
+#refMilestones .progress i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#fbbf24);border-radius:999px}
