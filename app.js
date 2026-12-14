@@ -1590,8 +1590,11 @@
     if (toEn) out = out.replace(/[০-৯]/g, function(d){ return '০১২৩৪৫৬৭৮৯'.indexOf(d); });
     return out;
   }
+  var pwObserver = null;
+  function pwObserve() { if (pwObserver) { try { pwObserver.observe(document.body, { childList: true, subtree: true, characterData: true }); } catch(e){} } }
   function pwApplyLang() {
     if (pwApplying) return; pwApplying = true;
+    if (pwObserver) pwObserver.disconnect();
     var toEn = pwLang === 'en';
     try {
       var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -1614,7 +1617,7 @@
       var lbl = document.querySelector('[data-lang-label]');
       if (lbl) lbl.textContent = toEn ? 'Language · English' : 'ভাষা · বাংলা';
     } catch (e) {}
-    pwApplying = false;
+    pwApplying = false; pwObserve();
   }
   function pwSetLang(l) {
     pwLang = l === 'en' ? 'en' : 'bn';
@@ -1626,12 +1629,24 @@
     b.addEventListener('click', function(){ pwSetLang(b.getAttribute('data-lang-pick')); });
   });
   // Dynamic renders (history, tasks, toasts) get translated too.
-  var pwTimer = null;
+  // Translate SYNCHRONOUSLY in the observer microtask (before next paint),
+  // so Bangla re-renders never flash on screen in EN mode. No debounce.
   try {
-    new MutationObserver(function(){
+    pwObserver = new MutationObserver(function(records){
       if (pwLang !== 'en' || pwApplying) return;
-      clearTimeout(pwTimer); pwTimer = setTimeout(pwApplyLang, 120);
-    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      // Only re-translate if a mutation actually introduced Bangla text.
+      var need = false;
+      for (var i = 0; i < records.length && !need; i++) {
+        var r = records[i];
+        if (r.type === 'characterData' && /[\u0980-\u09FF]/.test(r.target.nodeValue || '')) need = true;
+        else if (r.addedNodes) for (var j = 0; j < r.addedNodes.length; j++) {
+          var n = r.addedNodes[j];
+          if ((n.nodeType === 3 || n.nodeType === 1) && /[\u0980-\u09FF]/.test(n.textContent || '')) { need = true; break; }
+        }
+      }
+      if (need) pwApplyLang();
+    });
+    pwObserve();
   } catch (e) {}
   if (pwLang === 'en') pwApplyLang();
 })();
