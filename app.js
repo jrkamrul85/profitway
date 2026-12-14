@@ -1530,7 +1530,7 @@
     ["টি অ্যাড · বোনাস ৳", " ads · bonus ৳"],
     ["মিশন সম্পূর্ণ! ৳", "Mission complete! ৳"],
     [" যোগ হয়েছে।", " added."],
-    [" অ্যাড", " ads"],
+    [" অ্যাড ", " ads "], [" অ্যাড।", " ads."], [" অ্যাড,", " ads,"],
     [" · লেভেল ", " · Level "],
     ["এই সপ্তাহে ", "This week: "],
     ["এই সপ্তাহে সেরা ইউজারের জন্য ৳", "Top user this week wins ৳"],
@@ -1600,7 +1600,7 @@
       var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
         acceptNode: function(n){
           var p = n.parentElement;
-          if (!p || p.closest('script,style,#homeNotice,.banner-slot')) return NodeFilter.FILTER_REJECT;
+          if (!p || p.closest('script,style,#homeNotice,#earnNotice,.banner-slot')) return NodeFilter.FILTER_REJECT;
           return n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
         }
       });
