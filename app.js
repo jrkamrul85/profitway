@@ -582,7 +582,7 @@
         fetch(CFG.apiBase + '/notices/latest?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) {
           if (j && j.notice && (j.notice.title || j.notice.body)) {
             var hn = document.getElementById('homeNotice');
-            if (hn) { hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — '); hn.style.display = ''; }
+            if (hn) { hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — '); hn.style.display = (currentScreen === 'home') ? '' : 'none'; }
           }
         }).catch(function () {});
       }

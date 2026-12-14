@@ -1463,3 +1463,7 @@ nav.bottom button.active span{
 #refMilestones .mile-badge{flex:none;background:linear-gradient(145deg,#ffd94d,#f59e0b);color:#451a03;font-weight:800;font-size:10.5px;padding:4px 8px;border-radius:999px}
 #refMilestones .progress{height:8px;background:#f1e3c2;border-radius:999px;overflow:hidden;margin-top:5px}
 #refMilestones .progress i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#fbbf24);border-radius:999px}
+
+/* Notice text: keep Bengali words whole (no mid-word breaking) */
+.notice{ word-break:normal; overflow-wrap:break-word; hyphens:none; line-height:1.65; }
+#earnNotice{ word-break:normal; overflow-wrap:break-word; white-space:normal; }
