@@ -34,11 +34,18 @@
   }
   function clearSession() {
     adminInitData = '';
-    try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try {
+      [localStorage, sessionStorage].forEach(function (s) {
+        Object.keys(s).forEach(function (k) { if (k.indexOf('pw_admin') === 0 && k !== 'pw_admin_theme') s.removeItem(k); });
+        s.removeItem(SESSION_KEY);
+      });
+    } catch (e) {}
   }
   var sessionRestored = false, sessionExpired = false;
-  if (tgWeb && tgWeb.initData) adminInitData = tgWeb.initData;
-  if (!adminInitData) {
+  var loggedOut = false;
+  try { loggedOut = sessionStorage.getItem('pw_admin_logged_out') === '1'; } catch (e) {}
+  if (!loggedOut && tgWeb && tgWeb.initData) adminInitData = tgWeb.initData;
+  if (!adminInitData && !loggedOut) {
     try {
       var stored = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY) || '';
       if (stored && sessionFresh(stored)) { adminInitData = stored; sessionRestored = true; }
@@ -70,11 +77,11 @@
   window.adminLogout = function () {
     clearSession();
     live.authed = false;
-    setSectionsVisible(false);
-    var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
-    var mode = document.getElementById('modeLine');
-    if (mode) { mode.textContent = '🔐 Admin login required — Telegram দিয়ে লগইন করুন।'; mode.classList.remove('live'); }
-    toast('লগআউট হয়েছে');
+    try { sessionStorage.setItem('pw_admin_logged_out', '1'); } catch (e) {}
+    // Full fresh reload: re-renders the Telegram Login Widget from
+    // scratch (no stale suggested account from the previous login)
+    // and strips any auth params from the URL.
+    location.replace(location.pathname + '?fresh=' + Date.now());
   };
   window.toggleTheme = function () {
     var b = document.body;
@@ -241,6 +248,7 @@
     });
     parts.push('hash=' + u.hash);
     adminInitData = parts.join('&');
+    try { sessionStorage.removeItem('pw_admin_logged_out'); } catch (e) {}
     saveSession();
     tryAdminLogin();
   };
@@ -255,6 +263,7 @@
       });
       parts.push('hash=' + q.get('hash'));
       adminInitData = parts.join('&');
+      try { sessionStorage.removeItem('pw_admin_logged_out'); } catch (e) {}
       saveSession();
       history.replaceState(null, '', location.pathname);
     }
