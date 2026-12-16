@@ -701,7 +701,7 @@
   // pending() recovers unconfirmed rewards on app return.
   // Feature stays OFF (honest empty state) until admin enables it, the
   // Project ID is set AND the reward amount unit is verified.
-  var offerwallSdk = null, offerwallLoading = false, owDraining = false;
+  var offerwallSdk = null, offerwallLoading = false, owDraining = false, owAttempt = 0, owAutoRetries = 0;
   function owQueue() { try { return JSON.parse(localStorage.getItem('pw_ow_queue') || '[]'); } catch (e) { return []; } }
   function owQueueSave(q) { try { localStorage.setItem('pw_ow_queue', JSON.stringify(q)); } catch (e) {} }
   function owQueueAdd(d) { var q = owQueue(); if (!q.some(function (x) { return String(x.rewardId) === String(d.rewardId); })) { q.push(d); owQueueSave(q); } }
@@ -737,13 +737,21 @@
   function owReady() {
     owSetState('<div class="empty-state"><div style="font-size:34px;">🎁</div><b>অফার তৈরি আছে</b><small>নিচের বাটনে চাপ দিলে অফারের তালিকা খুলবে। কাজ শেষ করে যাচাই হলেই রিওয়ার্ড ব্যালেন্সে যোগ হবে।</small></div>', true);
   }
+  function owRetry() {
+    // SDK load failed/stuck (e.g. ad script blocked): say so honestly and
+    // offer a retry instead of a misleading "no offers" empty state.
+    // Any already-queued claim is still sent to the server for credit.
+    drainOwPending();
+    owSetState('<div class="empty-state"><div style="font-size:34px;">🔄</div><b>অফার লোড হয়নি</b><small>নেটওয়ার্ক বা অ্যাড স্ক্রিপ্ট আটকে গেছে। আবার চেষ্টা করুন — আগের কোনো রিওয়ার্ড বাকি থাকলে তা হারাবে না, যাচাই হয়ে ব্যালেন্সে যোগ হবে।</small><button type="button" class="claim-btn" style="margin-top:10px;" onclick="maybeShowOfferwall()">আবার চেষ্টা করুন</button></div>', false);
+  }
   function owConfigured() {
     return !!(CFG.offerwallEnabled && CFG.offerwallProjectId &&
       CFG.offerwallProjectId.indexOf('YOUR_') !== 0); // unit verification gates credit, not opening offers
   }
   window.maybeShowOfferwall = function () {
     if (!owConfigured()) { owEmpty('OfferWall শীঘ্রই চালু হচ্ছে। চালু হলে এখানেই অফারের তালিকা দেখতে পাবেন।'); return; }
-    if (offerwallSdk) { drainOwPending(); refreshOwOffers(); return; }
+    drainOwPending(); // stored claims credit even if the SDK never loads
+    if (offerwallSdk) { refreshOwOffers(); return; }
     if (offerwallLoading) return;
     offerwallLoading = true;
     owSetState('<div class="empty-state"><div style="font-size:34px;">⏳</div><b>অফার খোঁজা হচ্ছে…</b><small>এক মুহূর্ত অপেক্ষা করুন।</small></div>', false);
@@ -752,7 +760,7 @@
       sc.src = 'https://wall.giga.pub/api/v1/loader.js?projectId=' + encodeURIComponent(CFG.offerwallProjectId);
       sc.async = true;
       sc.onload = initOfferwall;
-      sc.onerror = function () { offerwallLoading = false; owEmpty(); };
+      sc.onerror = function () { offerwallLoading = false; owRetry(); };
       document.head.appendChild(sc);
       return;
     }
@@ -793,17 +801,41 @@
     }).catch(function () { showMsg('offerwallMsg', '❌ সার্ভারে পৌঁছানো যায়নি — রিওয়ার্ড হারাবে না, পরের বার অ্যাপ খুললে আবার যাচাই হবে।', false); });
   }
   function initOfferwall() {
-    if (offerwallSdk || typeof window.loadOfferWallSDK !== 'function') { offerwallLoading = false; return; }
-    (window.loadGigaSDKCallbacks || (window.loadGigaSDKCallbacks = [])).push(function () {
+    if (offerwallSdk) { offerwallLoading = false; return; }
+    if (typeof window.loadOfferWallSDK !== 'function') { offerwallLoading = false; owRetry(); return; }
+    var attempt = ++owAttempt, settled = false;
+    // If the ad script is blocked, loadGigaSDKCallbacks may never fire and
+    // the screen would stay on "loading" with no retry or claim drain for
+    // the whole session. Time out, auto-retry once, then offer a manual
+    // retry. Only the latest attempt may install the SDK, so a late
+    // callback from a timed-out attempt cannot double-register handlers.
+    var timer = setTimeout(function () {
+      if (settled || attempt !== owAttempt) return;
+      settled = true; offerwallLoading = false;
+      if (owAutoRetries < 1) { owAutoRetries++; window.maybeShowOfferwall(); }
+      else owRetry();
+    }, 8000);
+    var startLoad = function () {
+      if (settled || attempt !== owAttempt) return;
       window.loadOfferWallSDK({ projectId: CFG.offerwallProjectId }).then(function (sdk) {
-        offerwallSdk = sdk; offerwallLoading = false;
+        if (settled || attempt !== owAttempt || offerwallSdk) return;
+        settled = true; clearTimeout(timer);
+        offerwallSdk = sdk; offerwallLoading = false; owAutoRetries = 0;
         sdk.on('rewardClaim', handleOwClaim);
         try { sdk.on('closed', drainOwPending); } catch (e) {}
         setInterval(drainOwPending, 30000);
         drainOwPending();
         refreshOwOffers();
-      }).catch(function () { offerwallLoading = false; owEmpty(); });
-    });
+      }).catch(function () {
+        if (settled || attempt !== owAttempt) return;
+        settled = true; clearTimeout(timer); offerwallLoading = false; owRetry();
+      });
+    };
+    // First attempt waits for Gigapub's ready callback; a retry calls the
+    // SDK directly, since a blocked script means that callback may never
+    // fire and queueing behind it again would just stick the same way.
+    if (owAutoRetries > 0) startLoad();
+    else (window.loadGigaSDKCallbacks || (window.loadGigaSDKCallbacks = [])).push(startLoad);
   }
   var owBtn = document.getElementById('offerwallBtn');
   if (owBtn) owBtn.addEventListener('click', function () {
