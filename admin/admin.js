@@ -33,7 +33,7 @@
     try { if (adminInitData) localStorage.setItem(SESSION_KEY, adminInitData); } catch (e) { /* private mode */ }
   }
   function clearSession() {
-    adminInitData = '';
+    adminInitData = ''; adminSession = '';
     try {
       [localStorage, sessionStorage].forEach(function (s) {
         Object.keys(s).forEach(function (k) { if (k.indexOf('pw_admin') === 0 && k !== 'pw_admin_theme') s.removeItem(k); });
@@ -41,6 +41,8 @@
       });
     } catch (e) {}
   }
+  var adminSession = '';
+  try { adminSession = localStorage.getItem('pw_admin_session') || ''; } catch (e) {}
   var sessionRestored = false, sessionExpired = false;
   var loggedOut = false;
   try { loggedOut = sessionStorage.getItem('pw_admin_logged_out') === '1'; } catch (e) {}
@@ -86,9 +88,10 @@
     // caused a visible reload loop on some browsers.
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
     lockPanel();
-    var d = document.getElementById('adminDenied'); if (d) d.style.display = 'none';
     var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
-    var gm = document.getElementById('gateMsg'); if (gm) gm.textContent = '';
+    var gm = document.getElementById('gateMsg'); if (gm) { gm.textContent = ''; gm.classList.remove('show'); }
+    var cw = document.getElementById('loginCodeWrap'); if (cw) cw.style.display = 'none';
+    var ci = document.getElementById('loginCode'); if (ci) ci.value = '';
   };
   window.toggleTheme = function () {
     var b = document.body;
@@ -213,7 +216,8 @@
   // ---- Admin auth plumbing ----
   function adminHeaders() {
     var h = { 'Content-Type': 'application/json' };
-    if (adminInitData) h['x-telegram-init-data'] = adminInitData;
+    if (adminSession) h['x-admin-session'] = adminSession;
+    else if (adminInitData) h['x-telegram-init-data'] = adminInitData;
     return h;
   }
   // All live admin calls go through here. 401/403 = not the admin: show
@@ -244,58 +248,55 @@
     live.authed = false;
     loginInFlight = false;
     authDenied = true;
-    clearSession(); // stored credential was rejected — do not retry it forever
+    clearSession();
     lockPanel();
-    var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
-    var d = document.getElementById('adminDenied'); if (d) d.style.display = 'block';
-    var mode = document.getElementById('modeLine');
-    if (mode) { mode.textContent = '⛔ শুধু অ্যাডমিন ঢুকতে পারবে' + (window.__adminLastError ? ' — ' + window.__adminLastError : ''); mode.classList.remove('live'); }
+    var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
+    var gm = document.getElementById('gateMsg');
+    if (gm) { gm.textContent = '⛔ লগইন হয়নি — আবার কোড নিয়ে চেষ্টা করুন।'; gm.classList.add('show'); }
   }
-  // Telegram Login Widget callback (browser login). The widget passes the
-  // authed user object incl. hash; we rebuild the initData query string
-  // so the server can verify the SAME HMAC as WebApp initData.
-  window.onTelegramAuth = function (u) {
-    if (!u || !u.id || !u.hash) return;
-    var parts = [];
-    ['id', 'first_name', 'last_name', 'username', 'photo_url', 'auth_date'].forEach(function (k) {
-      if (u[k] !== undefined && u[k] !== null && u[k] !== '') parts.push(k + '=' + encodeURIComponent(u[k]));
-    });
-    parts.push('hash=' + u.hash);
-    adminInitData = parts.join('&');
-    try { sessionStorage.removeItem('pw_admin_logged_out'); } catch (e) {}
-    // Do not save yet: only a server-confirmed admin session is stored.
-    // Wrong account: show denied immediately, no server calls, no loop.
-    if (String(u.id) !== '5058201527') { window.__adminLastError = 'wrong Telegram account'; showAdminDenied(); return; }
-    tryAdminLogin();
-  };
-  // OAuth full-page flow: oauth.telegram.org/auth returns to
-  // /admin/#tgAuthResult=<base64 JSON user>. Parse it the same way.
-  (function () {
-    var m = /[#&]tgAuthResult=([^&]+)/.exec(location.hash || '');
-    if (!m) return;
-    try { history.replaceState(null, '', location.pathname); } catch (e) {}
-    try {
-      var b64 = decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/');
-      while (b64.length % 4) b64 += '=';
-      var u = JSON.parse(atob(b64));
-      if (u && u.id && u.hash) window.onTelegramAuth(u);
-    } catch (e) {}
-  })();
-  // Redirect flow: Telegram sends the browser back to /admin/?id=..&hash=..
-  // (popup postMessage gets blocked by some browsers, e.g. Brave shields).
-  (function () {
-    var q = new URLSearchParams(location.search);
-    if (q.get('id') && q.get('hash')) {
-      var parts = [];
-      ['id', 'first_name', 'last_name', 'username', 'photo_url', 'auth_date'].forEach(function (k) {
-        if (q.get(k)) parts.push(k + '=' + encodeURIComponent(q.get(k)));
+  // Bot-code login: server sends a one-time code ONLY to the admin's
+  // Telegram chat; verifying it returns a signed 7-day session token.
+  // No Telegram OAuth account memory, no wrong-account loop.
+  window.requestLoginCode = function () {
+    var btn = document.getElementById('loginCodeBtn');
+    var gm = document.getElementById('gateMsg');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ কোড পাঠানো হচ্ছে…'; }
+    fetch(API_BASE + '/admin/login/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (btn) { btn.disabled = false; btn.textContent = '✈️ আবার কোড পাঠান'; }
+        if (!x.ok) { if (gm) { gm.textContent = '❌ ' + (x.j.error || 'কোড পাঠানো যায়নি'); gm.classList.add('show'); } return; }
+        var cw = document.getElementById('loginCodeWrap'); if (cw) cw.style.display = 'block';
+        var ci = document.getElementById('loginCode'); if (ci) { ci.value = ''; ci.focus(); }
+        if (gm) { gm.textContent = '✅ কোড আপনার Telegram-এ পাঠানো হয়েছে।'; gm.classList.add('show'); }
+      })
+      .catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = '✈️ Telegram-এ কোড পাঠান'; }
+        if (gm) { gm.textContent = '❌ সার্ভারে পৌঁছানো যায়নি — আবার চেষ্টা করুন।'; gm.classList.add('show'); }
       });
-      parts.push('hash=' + q.get('hash'));
-      adminInitData = parts.join('&');
-      try { sessionStorage.removeItem('pw_admin_logged_out'); } catch (e) {}
-      history.replaceState(null, '', location.pathname);
-    }
-  })();
+  };
+  window.verifyLoginCode = function () {
+    var ci = document.getElementById('loginCode');
+    var gm = document.getElementById('gateMsg');
+    var code = ci ? ci.value.trim() : '';
+    if (!/^\d{6}$/.test(code)) { if (gm) { gm.textContent = '৬ সংখ্যার কোড বসান।'; gm.classList.add('show'); } return; }
+    var btn = document.getElementById('loginVerifyBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ যাচাই হচ্ছে…'; }
+    fetch(API_BASE + '/admin/login/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (btn) { btn.disabled = false; btn.textContent = 'লগইন করুন'; }
+        if (!x.ok || !x.j.session) { if (gm) { gm.textContent = '❌ ' + (x.j.error || 'ভুল কোড'); gm.classList.add('show'); } return; }
+        adminSession = x.j.session;
+        try { localStorage.setItem('pw_admin_session', adminSession); sessionStorage.removeItem('pw_admin_logged_out'); } catch (e) {}
+        authDenied = false;
+        tryAdminLogin();
+      })
+      .catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = 'লগইন করুন'; }
+        if (gm) { gm.textContent = '❌ সার্ভারে পৌঁছানো যায়নি — আবার চেষ্টা করুন।'; gm.classList.add('show'); }
+      });
+  };
   function setSkeleton(on) {
     document.querySelectorAll('.stat b').forEach(function (b) { b.classList.toggle('skl', on); });
     ['usersBody', 'wdBody', 'histBody', 'taskBody', 'countryTable'].forEach(function (id) {
@@ -304,7 +305,7 @@
     });
   }
   function tryAdminLogin() {
-    if (!API_BASE || !adminInitData || loginInFlight) return;
+    if (!API_BASE || (!adminInitData && !adminSession) || loginInFlight) return;
     loginInFlight = true;
     // Stay on the login screen while verifying — panel (menu/theme/data)
     // is revealed only after the server confirms admin identity.
@@ -317,7 +318,6 @@
     adminFetch('/admin/dashboard').then(function (d) {
       live.authed = true;
       var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
-      var dn = document.getElementById('adminDenied'); if (dn) dn.style.display = 'none';
       unlockPanel();
       var mode = document.getElementById('modeLine');
       if (mode) { mode.innerHTML = '<span class="dot"></span>Connected mode — API: ' + esc(API_BASE) + ' · Admin logged in ✓'; mode.classList.add('live'); }
@@ -962,7 +962,7 @@
     // Connected mode: the admin must prove identity with Telegram
     // initData. Without it the data sections stay hidden behind the
     // login gate (or the denied state if the user is not the admin).
-    if (adminInitData) {
+    if (adminInitData || adminSession) {
       tryAdminLogin();
     } else {
       lockPanel();

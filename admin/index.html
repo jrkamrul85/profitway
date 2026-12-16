@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=38">
+<link rel="stylesheet" href="styles.css?v=39">
 </head>
 <body data-theme="red" class="locked">
 <div class="shell">
@@ -67,24 +67,15 @@
       <div class="login-brand">ProfitWay</div>
       <div class="login-sub">অ্যাডমিন প্যানেল</div>
       <h3>🔐 অ্যাডমিন লগইন</h3>
-      <p>শুধু অ্যাডমিন ঢুকতে পারবে। Telegram দিয়ে লগইন করুন — কোনো পাসওয়ার্ড লাগবে না।</p>
-      <div class="login-widget">
-      <a class="btn" style="display:inline-block;text-decoration:none" href="https://oauth.telegram.org/auth?bot_id=9134686155&amp;origin=https%3A%2F%2Fjrkamrul85.github.io&amp;request_access=write&amp;return_to=https%3A%2F%2Fjrkamrul85.github.io%2Fprofitway%2Fadmin%2F">✈️ Telegram দিয়ে লগইন করুন</a>
-      <p class="muted" style="font-size:13px;margin-top:10px">ভুল অ্যাকাউন্ট দেখালে Telegram-এর পেজে <b>“Log in as a different user”</b> / অন্য নম্বর দিয়ে লগইন করুন। তবু একই অ্যাকাউন্ট এলে ব্রাউজারের site data থেকে <b>oauth.telegram.org</b> clear করুন, অথবা Incognito/Private tab-এ খুলুন — আগে Telegram অ্যাপে main admin অ্যাকাউন্টে switch করে নিন।</p>
+      <p>বাটনে চাপ দিলে আপনার Telegram-এ একটি কোড যাবে। কোডটি বসালেই লগইন হবে।</p>
+      <button class="btn" id="loginCodeBtn" onclick="requestLoginCode()">✈️ Telegram-এ কোড পাঠান</button>
+      <div id="loginCodeWrap" style="display:none;margin-top:16px">
+        <input id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="৬ সংখ্যার কোড" style="text-align:center;font-size:22px;letter-spacing:6px">
+        <button class="btn" id="loginVerifyBtn" style="margin-top:12px" onclick="verifyLoginCode()">লগইন করুন</button>
       </div>
       <div class="msg" id="gateMsg"></div>
       <div class="login-foot">@ProfitWayBD_Bot · Admin only</div>
     </div>
-    <div id="adminDenied" class="login-card" style="display:none">
-      <div class="login-mark">P</div>
-      <div class="login-brand">ProfitWay</div>
-      <div class="login-sub">অ্যাডমিন প্যানেল</div>
-      <h3>⛔ শুধু অ্যাডমিন ঢুকতে পারবে</h3>
-      <p>এই অ্যাডমিন প্যানেল শুধু ProfitWay-এর অ্যাডমিনের জন্য। অ্যাডমিনের নিজের Telegram অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।</p>
-      <a class="btn" style="display:inline-block;text-decoration:none" href="https://oauth.telegram.org/auth?bot_id=9134686155&amp;origin=https%3A%2F%2Fjrkamrul85.github.io&amp;request_access=write&amp;return_to=https%3A%2F%2Fjrkamrul85.github.io%2Fprofitway%2Fadmin%2F">🔄 অন্য Telegram অ্যাকাউন্ট দিয়ে লগইন করুন</a><p class="muted" style="font-size:13px;margin-top:10px">Telegram পেজে ভুল অ্যাকাউন্ট এলে “Log in as a different user” চাপুন। না এলে oauth.telegram.org-এর site data clear করে বা Incognito tab-এ আবার খুলুন।</p>
-      <div class="login-foot">@ProfitWayBD_Bot · Admin only</div>
-    </div>
-
     <section id="tab-dashboard" class="active">
       <div class="grid">
         <div class="stat"><div class="ic-tile">👥</div><b id="statUsers">0</b><span>মোট ইউজার · Total users</span></div>
@@ -363,6 +354,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=38"></script>
+<script src="admin.js?v=39"></script>
 </body>
 </html>

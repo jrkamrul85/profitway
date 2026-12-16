@@ -92,7 +92,7 @@ app.use(express.json({ limit: '8mb' }));
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-telegram-init-data');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-telegram-init-data, x-admin-session');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -191,10 +191,35 @@ function isUniqueViolation(err) {
 // only Telegram can produce a valid signature for that user id. The old
 // `x-admin-id` header check was spoofable by anyone who knew the id and
 // is deliberately NOT accepted anymore.
+// ---- Admin login code (bot-delivered one-time code) ----
+// Telegram OAuth remembers the last browser account, which locked the
+// admin out when a wrong account was picked. Instead: the server sends
+// a 6-digit code ONLY to ADMIN_ID's Telegram chat via the bot; entering
+// it here proves admin identity. Code: 5 min expiry, max 5 attempts,
+// stored hashed, one active code, request rate-limited.
+let adminLoginCode = null; // { hash, exp, attempts, lastRequest }
+function adminSessionSecret() { return crypto.createHash('sha256').update('pw-admin-session:' + BOT_TOKEN).digest(); }
+function makeAdminSession() {
+  const payload = Buffer.from(JSON.stringify({ sub: String(ADMIN_ID), exp: Math.floor(Date.now()/1000) + 7*24*3600 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', adminSessionSecret()).update(payload).digest('base64url');
+  return payload + '.' + sig;
+}
+function verifyAdminSession(token) {
+  if (!token || typeof token !== 'string' || !BOT_TOKEN || !ADMIN_ID) return false;
+  const parts = token.split('.'); if (parts.length !== 2) return false;
+  const expect = crypto.createHmac('sha256', adminSessionSecret()).update(parts[0]).digest('base64url');
+  const a = Buffer.from(parts[1]), b = Buffer.from(expect);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try {
+    const j = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
+    return String(j.sub) === String(ADMIN_ID) && j.exp > Math.floor(Date.now()/1000);
+  } catch (e) { return false; }
+}
 function adminAuth(req) {
   if (DEMO_MODE) return null;
+  if (verifyAdminSession(req.headers['x-admin-session'] || '')) return null;
   const initData = (req.body && req.body.initData) || req.headers['x-telegram-init-data'] || '';
-  if (!initData) return { status: 400, error: 'initData required (log in with Telegram first)' };
+  if (!initData) return { status: 401, error: 'admin login required' };
   if (!verifyInitData(initData)) return { status: 401, error: 'invalid initData' };
   const adminUserId = initDataUserId(initData);
   if (!ADMIN_ID || adminUserId === null || String(adminUserId) !== String(ADMIN_ID)) {
@@ -202,6 +227,33 @@ function adminAuth(req) {
   }
   return null;
 }
+app.post('/admin/login/request', async (req, res) => {
+  if (!BOT_TOKEN || !ADMIN_ID) return res.status(500).json({ error: 'server not configured' });
+  const now = Date.now();
+  if (adminLoginCode && now - adminLoginCode.lastRequest < 30000) return res.status(429).json({ error: 'একটু অপেক্ষা করুন' });
+  const code = String(crypto.randomInt(100000, 1000000));
+  adminLoginCode = { hash: crypto.createHash('sha256').update(code + ':' + BOT_TOKEN).digest('hex'), exp: now + 5*60*1000, attempts: 0, lastRequest: now };
+  try {
+    const r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: ADMIN_ID, text: '🔐 ProfitWay Admin লগইন কোড: ' + code + '\n\n৫ মিনিটের মধ্যে অ্যাডমিন পেজে বসান। আপনি না চাইলে ignore করুন।' })
+    });
+    const j = await r.json();
+    if (!j.ok) return res.status(502).json({ error: 'কোড পাঠানো যায়নি' });
+  } catch (e) { return res.status(502).json({ error: 'কোড পাঠানো যায়নি' }); }
+  res.json({ ok: true });
+});
+app.post('/admin/login/verify', (req, res) => {
+  const code = String((req.body && req.body.code) || '').trim();
+  if (!adminLoginCode || Date.now() > adminLoginCode.exp) return res.status(401).json({ error: 'কোডের মেয়াদ শেষ — নতুন কোড নিন' });
+  if (adminLoginCode.attempts >= 5) { adminLoginCode = null; return res.status(429).json({ error: 'বেশি চেষ্টা হয়েছে — নতুন কোড নিন' }); }
+  adminLoginCode.attempts++;
+  const hash = crypto.createHash('sha256').update(code + ':' + BOT_TOKEN).digest('hex');
+  const a = Buffer.from(hash), b = Buffer.from(adminLoginCode.hash);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'ভুল কোড' });
+  adminLoginCode = null;
+  res.json({ ok: true, session: makeAdminSession() });
+});
 // ---- Telegram Bot API: getChatMember ----
 // Returns { ok, status } where status is one of member/administrator/
 // creator/left/kicked/restricted. A user who only SENT a join request to
@@ -328,7 +380,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-9708-prepared-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-code-login-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
