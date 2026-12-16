@@ -59,22 +59,17 @@ const PORT = process.env.PORT || 3000;
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const CHANNEL_ID = process.env.TG_CHANNEL_ID || '';
 const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
-// Gigapub Bot placement (bot-chat ads), separate from Mini App project 6309.
-// Kamrul applied 2026-12-16, Bot ID 9708, approval PENDING.
-// Public Gigapub docs (docs.giga.pub, checked 2026-12-16) document only
-// Mini App showGiga()/OfferWall and OpenRTB for exchanges — no public
-// bot-chat ad API/endpoint. So this stays OFF by default and does nothing
-// until Gigapub approves 9708 and provides its integration instructions
-// (endpoint/token). Do NOT invent an endpoint; do NOT touch 6309.
+// Gigapub Bot placement, separate from Mini App project 6309.
+// Approved 2026-12-16 as Offerwall-only (Bot ID 9708). Gigapub's Bot
+// Integration Guide (screenshot from Kamrul, 2026-12-16) gives the
+// Offerwall URL below and an "Open Offers" web_app button; /offers sends
+// that button and the /start welcome carries it too. The guide's
+// Callback/Postback tabs were not captured yet, so reward crediting for
+// 9708 completions is NOT wired here — do not claim auto-credit for this
+// placement until Kamrul provides the postback instructions and it is
+// implemented + verified. Mini App OfferWall 6309 is untouched.
 const GIGAPUB_BOT_ID = process.env.GIGAPUB_BOT_ID || '9708';
-const GIGAPUB_BOT_ADS_ENABLED = process.env.GIGAPUB_BOT_ADS_ENABLED === '1';
-async function maybeSendGigapubBotAd(chatId) {
-  if (!GIGAPUB_BOT_ADS_ENABLED || !GIGAPUB_BOT_ID) return false;
-  // TODO after Gigapub approval: implement exactly per their bot-placement
-  // instructions for Bot ID 9708, then set GIGAPUB_BOT_ADS_ENABLED=1 on Render.
-  console.log('[gigapub-bot] enabled but no documented bot-chat API yet, botId=' + GIGAPUB_BOT_ID);
-  return false;
-}
+const GIGAPUB_BOT_OFFERWALL_URL = process.env.GIGAPUB_BOT_OFFERWALL_URL || ('https://wall.giga.pub/app/' + GIGAPUB_BOT_ID);
 
 const supabase = createClient(
   process.env.SUPABASE_URL || 'https://placeholder.supabase.co',
@@ -370,7 +365,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'start-first-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-offerwall-9708-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1556,12 +1551,26 @@ app.post('/admin/settings', async (req, res) => {
 });
 
 
-// ---- Bot welcome (/start webhook) ----
+// ---- Bot welcome (/start webhook) + Gigapub Bot Offerwall (/offers) ----
 app.post('/telegram-webhook', async (req, res) => {
   res.json({ ok: true });
   try {
     const msg = req.body && req.body.message;
-    if (!msg || !msg.chat || !msg.text || !msg.text.startsWith('/start')) return;
+    if (!msg || !msg.chat || !msg.text) return;
+    const command = (msg.text.trim().split(/\s+/)[0] || '').split('@')[0].toLowerCase();
+    if (command === '/offers') {
+      await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: msg.chat.id,
+          text: '🎁 Earn rewards by completing offers!',
+          reply_markup: { inline_keyboard: [[{ text: '🎯 Open Offers', web_app: { url: GIGAPUB_BOT_OFFERWALL_URL } }]] }
+        })
+      });
+      return;
+    }
+    if (command !== '/start') return;
     const name = String((msg.from && msg.from.first_name) || 'বন্ধু').replace(/[<>&]/g, '');
     const payload = (msg.text.split(/\s+/)[1] || '').trim();
     const refMatch = payload.match(/^(?:ref_)?(\d+)$/);
@@ -1589,9 +1598,8 @@ app.post('/telegram-webhook', async (req, res) => {
     form.append('chat_id', String(msg.chat.id));
     form.append('photo', new Blob([Buffer.from(require('./welcome-banner.js'), 'base64')], { type: 'image/jpeg' }), 'welcome.jpg');
     form.append('caption', caption); form.append('parse_mode', 'HTML');
-    form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: appUrl } }], [{ text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
+    form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: appUrl } }], [{ text: '🎯 Open Offers', web_app: { url: GIGAPUB_BOT_OFFERWALL_URL } }, { text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
     await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
-    maybeSendGigapubBotAd(msg.chat.id).catch(() => {});
   } catch (e) { console.error('webhook', e.message); }
 });
 
