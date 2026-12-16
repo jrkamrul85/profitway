@@ -208,7 +208,7 @@
     var lb = document.getElementById('levelBadge'); if (lb) lb.textContent = 'লেভেল ' + lvl.level + ' · ' + lvl.name;
     var pl = document.getElementById('profileLevel'); if (pl) pl.textContent = 'লেভেল ' + lvl.level + ' · ' + lvl.name;
     var refLink = document.getElementById('refLink');
-    if (refLink) refLink.value = 'https://t.me/ProfitWayBD_Bot?startapp=' + (u.id || 'REF');
+    if (refLink) refLink.value = 'https://t.me/ProfitWayBD_Bot?start=ref_' + (u.id || 'REF');
     var rt = document.getElementById('refTotal'); if (rt) rt.textContent = state.refCount;
     var rv = document.getElementById('refVerified'); if (rv) rv.textContent = state.refVerified;
     var re = document.getElementById('refEarned'); if (re) re.textContent = fmt(state.refEarned);
@@ -548,13 +548,19 @@
   function loadMe() {
     if (!CFG.apiBase) return;
     var startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
-    var refBy = /^\d+$/.test(startParam) ? Number(startParam) : null;
+    var urlRef = '';
+    try { urlRef = new URLSearchParams(location.search).get('ref') || ''; } catch (e) {}
+    var refRaw = /^\d+$/.test(startParam) ? startParam : (/^\d+$/.test(urlRef) ? urlRef : '');
+    if (refRaw) { try { localStorage.setItem('pw_pending_ref', refRaw); } catch (e) {} }
+    if (!refRaw) { try { refRaw = localStorage.getItem('pw_pending_ref') || ''; } catch (e) {} }
+    var refBy = /^\d+$/.test(refRaw) ? Number(refRaw) : null;
     apiPost('/me', refBy ? { referred_by: refBy } : {}).then(function (res) {
       var b = res.body || {};
       if (b.country) state.country = b.country;
       if (b.level) state.level = b.level;
       // Server is the source of truth for money: sync balance + total ads
       // on every launch so a local demo balance can never double-count.
+      try { localStorage.removeItem('pw_pending_ref'); } catch (e) {}
       if (typeof b.balance === 'number') state.balance = b.balance;
       if (typeof b.total_ads === 'number') state.totalAds = b.total_ads;
       state.allowed = b.allowed !== false;

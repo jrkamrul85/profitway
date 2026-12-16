@@ -370,7 +370,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-code-login-2', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'start-first-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1562,8 +1562,11 @@ app.post('/telegram-webhook', async (req, res) => {
   try {
     const msg = req.body && req.body.message;
     if (!msg || !msg.chat || !msg.text || !msg.text.startsWith('/start')) return;
-    const name = (msg.from && msg.from.first_name) || 'বন্ধু';
-    const caption = `🎉✨ <b>ProfitWay-তে স্বাগতম, ' + name + '!</b> ✨🎉
+    const name = String((msg.from && msg.from.first_name) || 'বন্ধু').replace(/[<>&]/g, '');
+    const payload = (msg.text.split(/\s+/)[1] || '').trim();
+    const refMatch = payload.match(/^(?:ref_)?(\d+)$/);
+    const appUrl = 'https://jrkamrul85.github.io/profitway/?v=84' + (refMatch ? '&ref=' + refMatch[1] : '');
+    const caption = `🎉✨ <b>ProfitWay-তে স্বাগতম, ${name}!</b> ✨🎉
 ━━━━━━━━━━━━━━━
 💰 <b>প্রতিদিন ফ্রিতে আয় করুন!</b>
 কোনো বিনিয়োগ নেই, কোনো ঝুঁকি নেই —
@@ -1586,7 +1589,7 @@ app.post('/telegram-webhook', async (req, res) => {
     form.append('chat_id', String(msg.chat.id));
     form.append('photo', new Blob([Buffer.from(require('./welcome-banner.js'), 'base64')], { type: 'image/jpeg' }), 'welcome.jpg');
     form.append('caption', caption); form.append('parse_mode', 'HTML');
-    form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: 'https://jrkamrul85.github.io/profitway/' } }], [{ text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
+    form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: appUrl } }], [{ text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
     await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
     maybeSendGigapubBotAd(msg.chat.id).catch(() => {});
   } catch (e) { console.error('webhook', e.message); }
