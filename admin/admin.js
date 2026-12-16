@@ -257,6 +257,16 @@
     saveSession();
     tryAdminLogin();
   };
+  // OAuth full-page flow: oauth.telegram.org/auth returns to
+  // /admin/#tgAuthResult=<base64 JSON user>. Parse it the same way.
+  (function () {
+    var m = /[#&]tgAuthResult=([^&]+)/.exec(location.hash || '');
+    if (!m) return;
+    try {
+      var u = JSON.parse(atob(decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/')));
+      if (u && u.id && u.hash) { history.replaceState(null, '', location.pathname); window.onTelegramAuth(u); }
+    } catch (e) {}
+  })();
   // Redirect flow: Telegram sends the browser back to /admin/?id=..&hash=..
   // (popup postMessage gets blocked by some browsers, e.g. Brave shields).
   (function () {
