@@ -14,7 +14,7 @@
  *   POST /missions/claim   — claim a mission bonus once (server-verified)
  *   GET  /leaderboard      — weekly top 10 by ads (read-only)
  *   POST /offerwall-reward — Gigapub OfferWall reward, idempotent + capped
- *   POST /postback         — Gigapub Bot Offerwall (9708) postback,
+ *   GET|POST /postback     — Gigapub Bot Offerwall (9708) postback,
  *                            sha1-hash verified, idempotent + capped
  *   ADMIN (all initData-verified, only ADMIN_TELEGRAM_ID):
  *   GET  /admin/dashboard, /admin/users, /admin/withdrawals, /admin/history,
@@ -67,7 +67,10 @@ const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
 // Offerwall URL below and an "Open Offers" web_app button; /offers sends
 // that button and the /start welcome carries it too. Postback crediting
 // (guide tab "3. Postback", provided by Kamrul 2026-12-16) is wired at
-// POST /postback below: sha1(userId:projectId:rewardId:amount:SECRET).
+// GET|POST /postback below: sha1(userId:projectId:rewardId:amount:SECRET).
+// Gigapub panel (2026-12-16) sends GET with macros {userId} {amount}
+// {rewardId} {hash} — no {projectId} macro — so projectId defaults to
+// 9708 when absent; a present-but-different projectId is still rejected.
 // It credits ONLY when GIGAPUB_SECRET_KEY is set on the server (Render
 // env, entered by Kamrul himself — never in chat/repo) and the hash
 // verifies. Mini App OfferWall 6309 is untouched.
@@ -369,7 +372,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-postback-9708-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-postback-get-9708-2', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1095,6 +1098,7 @@ app.post('/offerwall-reward', async (req, res) => {
 
 
 // ---- 7b. Gigapub Bot Offerwall postback (Bot ID 9708) ----
+// GET /postback?userId={userId}&amount={amount}&rewardId={rewardId}&hash={hash}
 // POST /postback { userId, amount, projectId, rewardId, hash }
 //   hash = sha1(`${userId}:${projectId}:${rewardId}:${amount}:${SECRET}`)
 // (Gigapub Bot Integration Guide, "3. Postback" tab, 2026-12-16.)
@@ -1124,10 +1128,10 @@ function gigapubPostbackHash(userId, projectId, rewardId, amount, secret) {
     .update(`${userId}:${projectId}:${rewardId}:${amount}:${secret}`)
     .digest('hex');
 }
-app.post('/postback', async (req, res) => {
+async function gigapubPostbackHandler(req, res) {
   const body = Object.assign({}, req.query || {}, req.body || {});
   const userId = body.userId != null ? String(body.userId) : '';
-  const projectId = body.projectId != null ? String(body.projectId) : '';
+  const projectId = body.projectId != null && body.projectId !== '' ? String(body.projectId) : String(GIGAPUB_BOT_ID);
   const rewardId = body.rewardId != null ? String(body.rewardId) : '';
   const amountRaw = body.amount;
   const hash = body.hash != null ? String(body.hash).toLowerCase() : '';
@@ -1226,7 +1230,9 @@ app.post('/postback', async (req, res) => {
     label: 'OfferWall task', status: 'credited'
   }, null, user);
   return res.send('OK');
-});
+}
+app.get('/postback', gigapubPostbackHandler);
+app.post('/postback', gigapubPostbackHandler);
 
 
 // ---- Admin OfferWall approvals (manual approval section) ----
