@@ -228,10 +228,15 @@
   function setSectionsVisible(v) {
     document.querySelectorAll('main section').forEach(function (s) { s.style.display = v ? '' : 'none'; });
   }
+  // Locked = login screen ONLY (no sidebar/menu/theme/topbar/sections).
+  // Body starts locked in HTML so nothing flashes before auth; unlock
+  // happens only after the server confirms admin identity.
+  function lockPanel() { document.body.classList.add('locked'); setSectionsVisible(false); }
+  function unlockPanel() { document.body.classList.remove('locked'); setSectionsVisible(true); }
   function showAdminDenied() {
     live.authed = false;
     clearSession(); // stored credential was rejected — do not retry it forever
-    setSectionsVisible(false);
+    lockPanel();
     var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
     var d = document.getElementById('adminDenied'); if (d) d.style.display = 'block';
     var mode = document.getElementById('modeLine');
@@ -277,10 +282,11 @@
   }
   function tryAdminLogin() {
     if (!API_BASE || !adminInitData) return;
-    // Instant shell: show the panel with skeletons while data loads,
-    // and fetch every section in parallel instead of after the dashboard.
-    var g0 = document.getElementById('adminGate'); if (g0) g0.style.display = 'none';
-    setSectionsVisible(true);
+    // Stay on the login screen while verifying — panel (menu/theme/data)
+    // is revealed only after the server confirms admin identity.
+    lockPanel();
+    var g0 = document.getElementById('adminGate'); if (g0) g0.style.display = 'block';
+    var gm = document.getElementById('gateMsg'); if (gm) gm.textContent = '⏳ লগইন যাচাই হচ্ছে…';
     setSkeleton(true);
     var mode0 = document.getElementById('modeLine');
     if (mode0) mode0.innerHTML = '<span class="dot"></span>⏳ লগইন যাচাই হচ্ছে…';
@@ -289,7 +295,7 @@
       live.authed = true;
       var g = document.getElementById('adminGate'); if (g) g.style.display = 'none';
       var dn = document.getElementById('adminDenied'); if (dn) dn.style.display = 'none';
-      setSectionsVisible(true);
+      unlockPanel();
       var mode = document.getElementById('modeLine');
       if (mode) { mode.innerHTML = '<span class="dot"></span>Connected mode — API: ' + esc(API_BASE) + ' · Admin logged in ✓'; mode.classList.add('live'); }
       var setStat = function (id, v) { var e = document.getElementById(id); if (e && v !== undefined) e.textContent = v; };
@@ -934,7 +940,7 @@
     if (adminInitData) {
       tryAdminLogin();
     } else {
-      setSectionsVisible(false);
+      lockPanel();
       var g = document.getElementById('adminGate'); if (g) g.style.display = 'block';
       var mode2 = document.getElementById('modeLine');
       if (mode2) mode2.textContent = sessionExpired
