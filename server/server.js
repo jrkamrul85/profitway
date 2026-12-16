@@ -31,9 +31,7 @@
  * 3. Validate Telegram initData (HMAC-SHA256 with bot token) on every
  *    user endpoint before trusting telegram_id. verifyInitData() below
  *    implements the HMAC check; user endpoints reject missing/invalid
- *    initData (400/401). A DEMO_MODE env escape hatch (default OFF) skips
- *    the check for local testing only — never enable it in production.
- * 4. ADMIN AUTH (2026-12-11, live-server prep): every /admin/* endpoint
+ *    initData (400/401). * 4. ADMIN AUTH (2026-12-11, live-server prep): every /admin/* endpoint
  *    now verifies Telegram initData with the SAME HMAC as user endpoints
  *    (verifyInitData) and requires the initData user id to equal
  *    ADMIN_TELEGRAM_ID (5058201527). The old spoofable `x-admin-id`
@@ -99,13 +97,7 @@ app.use((req, res, next) => {
 app.set('trust proxy', true); // req.ip is the real client IP behind the host's proxy
 
 // ---- Telegram initData validation (HMAC-SHA256, per Telegram docs) ----
-// DEMO_MODE escape hatch: set DEMO_MODE=1 (or 'true') ONLY for local testing
-// without Telegram. DEFAULT IS OFF — with DEMO_MODE off, every user endpoint
-// rejects requests without a valid initData. NEVER enable DEMO_MODE in
-// production: it lets anyone call user endpoints with an arbitrary
-// telegram_id.
-const DEMO_MODE = process.env.DEMO_MODE === '1' || process.env.DEMO_MODE === 'true';
-if (DEMO_MODE) console.warn('[ProfitWay] WARNING: DEMO_MODE is ON — initData checks are disabled. Do not use in production.');
+// No demo/bypass mode: auth checks always run (removed 2026-12-16 audit).
 
 // Validate Telegram Web App initData (query-string format, e.g.
 // "auth_date=...&query_id=...&user={...}&hash=...").
@@ -125,7 +117,7 @@ function verifyInitData(initData) {
   const hash = params.get('hash');
   if (!hash) return false;
   const authDate = Number(params.get('auth_date') || 0);
-  if (authDate && Math.abs(Date.now() / 1000 - authDate) > 7 * 24 * 3600) return false;
+  if (!authDate || Math.abs(Date.now() / 1000 - authDate) > 7 * 24 * 3600) return false;
   params.delete('hash');
   // NOTE: the `signature` field STAYS in the data-check string — verified
   // live 2026-12-12 (match_with_signature=true, without=false).
@@ -170,7 +162,6 @@ function initDataUserId(initData) {
 // the initData user id does not match the telegram_id in the body, so one
 // user's initData cannot be replayed for another user.
 function initDataError(req, telegramId) {
-  if (DEMO_MODE) return null;
   const initData = req.body && req.body.initData;
   if (!initData) return { status: 400, error: 'initData required' };
   if (!verifyInitData(initData)) return { status: 401, error: 'invalid initData' };
@@ -216,7 +207,6 @@ function verifyAdminSession(token) {
   } catch (e) { return false; }
 }
 function adminAuth(req) {
-  if (DEMO_MODE) return null;
   if (verifyAdminSession(req.headers['x-admin-session'] || '')) return null;
   const initData = (req.body && req.body.initData) || req.headers['x-telegram-init-data'] || '';
   if (!initData) return { status: 401, error: 'admin login required' };
@@ -380,7 +370,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-code-login-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-code-login-2', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1611,4 +1601,3 @@ module.exports.initDataError = initDataError;
 module.exports.adminAuth = adminAuth;
 module.exports.isMemberStatus = isMemberStatus;
 module.exports.levelFor = levelFor;
-module.exports.DEMO_MODE = DEMO_MODE;
