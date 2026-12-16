@@ -14,6 +14,8 @@
  *   POST /missions/claim   — claim a mission bonus once (server-verified)
  *   GET  /leaderboard      — weekly top 10 by ads (read-only)
  *   POST /offerwall-reward — Gigapub OfferWall reward, idempotent + capped
+ *   POST /postback         — Gigapub Bot Offerwall (9708) postback,
+ *                            sha1-hash verified, idempotent + capped
  *   ADMIN (all initData-verified, only ADMIN_TELEGRAM_ID):
  *   GET  /admin/dashboard, /admin/users, /admin/withdrawals, /admin/history,
  *        /admin/notices, /admin/tasks
@@ -63,12 +65,14 @@ const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
 // Approved 2026-12-16 as Offerwall-only (Bot ID 9708). Gigapub's Bot
 // Integration Guide (screenshot from Kamrul, 2026-12-16) gives the
 // Offerwall URL below and an "Open Offers" web_app button; /offers sends
-// that button and the /start welcome carries it too. The guide's
-// Callback/Postback tabs were not captured yet, so reward crediting for
-// 9708 completions is NOT wired here — do not claim auto-credit for this
-// placement until Kamrul provides the postback instructions and it is
-// implemented + verified. Mini App OfferWall 6309 is untouched.
+// that button and the /start welcome carries it too. Postback crediting
+// (guide tab "3. Postback", provided by Kamrul 2026-12-16) is wired at
+// POST /postback below: sha1(userId:projectId:rewardId:amount:SECRET).
+// It credits ONLY when GIGAPUB_SECRET_KEY is set on the server (Render
+// env, entered by Kamrul himself — never in chat/repo) and the hash
+// verifies. Mini App OfferWall 6309 is untouched.
 const GIGAPUB_BOT_ID = process.env.GIGAPUB_BOT_ID || '9708';
+const GIGAPUB_SECRET_KEY = process.env.GIGAPUB_SECRET_KEY || process.env.GIGAPUB_OFFERWALL_SECRET || '';
 const GIGAPUB_BOT_OFFERWALL_URL = process.env.GIGAPUB_BOT_OFFERWALL_URL || ('https://wall.giga.pub/app/' + GIGAPUB_BOT_ID);
 
 const supabase = createClient(
@@ -365,7 +369,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-offerwall-9708-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-postback-9708-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1090,6 +1094,141 @@ app.post('/offerwall-reward', async (req, res) => {
 });
 
 
+// ---- 7b. Gigapub Bot Offerwall postback (Bot ID 9708) ----
+// POST /postback { userId, amount, projectId, rewardId, hash }
+//   hash = sha1(`${userId}:${projectId}:${rewardId}:${amount}:${SECRET}`)
+// (Gigapub Bot Integration Guide, "3. Postback" tab, 2026-12-16.)
+// This is the server-to-server credit path for the BOT placement, fully
+// separate from the Mini App OfferWall (6309, /offerwall-reward above):
+// reward_id is namespaced `bot9708:<rewardId>` so ids from the two
+// placements can never collide, and the row lands in the same
+// offerwall_rewards table, so it shows in Admin -> OfferWall, admin
+// History and the user's History/balance exactly like a 6309 reward.
+// SECURITY: credit happens ONLY if GIGAPUB_SECRET_KEY is configured AND
+// the sha1 hash verifies (timing-safe). With no secret set we cannot
+// distinguish Gigapub from anyone else, so we log the attempt and
+// answer 503 WITHOUT inserting or crediting — recording an unverified
+// "pending" row would let strangers plant fake rows for admin approval.
+// Gigapub can retry after the secret is set; nothing is lost silently
+// because the 503 is visible in Gigapub's postback log + our server log.
+// Amount unit: the bot Offerwall currency is Taka (exchange rate set by
+// Kamrul in Gigapub), so `amount` is credited like the Mini App path:
+// amount x offerwall_user_share_percent%, capped at offerwall_max_reward
+// (admin-editable, single source of truth). Manual-approval / unit-
+// verified / disabled / banned / BD-gate states record a PENDING row
+// (admin can approve later) instead of dropping an earned reward.
+// NOTE: req IP here is Gigapub's server, NOT the user — never use it for
+// country detection; event country falls back to the stored user country.
+function gigapubPostbackHash(userId, projectId, rewardId, amount, secret) {
+  return crypto.createHash('sha1')
+    .update(`${userId}:${projectId}:${rewardId}:${amount}:${secret}`)
+    .digest('hex');
+}
+app.post('/postback', async (req, res) => {
+  const body = Object.assign({}, req.query || {}, req.body || {});
+  const userId = body.userId != null ? String(body.userId) : '';
+  const projectId = body.projectId != null ? String(body.projectId) : '';
+  const rewardId = body.rewardId != null ? String(body.rewardId) : '';
+  const amountRaw = body.amount;
+  const hash = body.hash != null ? String(body.hash).toLowerCase() : '';
+  if (!/^\d{5,15}$/.test(userId) || !rewardId || rewardId.length > 128 ||
+      !/^[A-Za-z0-9._:-]+$/.test(rewardId) || amountRaw == null || amountRaw === '') {
+    return res.status(400).send('Bad Request');
+  }
+  if (projectId !== String(GIGAPUB_BOT_ID)) {
+    console.error('postback: unexpected projectId', projectId, 'rewardId', rewardId);
+    return res.status(400).send('Unknown project');
+  }
+  const raw = Number(amountRaw);
+  if (!isFinite(raw) || raw <= 0) return res.status(400).send('Invalid amount');
+  if (!GIGAPUB_SECRET_KEY) {
+    console.error('postback PENDING (GIGAPUB_SECRET_KEY not set, not credited):',
+      'userId', userId, 'projectId', projectId, 'rewardId', rewardId, 'amount', String(amountRaw));
+    return res.status(503).send('Postback not configured');
+  }
+  if (!/^[a-f0-9]{40}$/.test(hash)) return res.status(403).send('Invalid hash');
+  // Accept the amount exactly as sent, plus its plain-number form
+  // ("31.20" vs 31.2) — every candidate still needs the secret.
+  const amountForms = [...new Set([String(amountRaw), String(raw)])];
+  const hashOk = amountForms.some(function (a) {
+    const expected = gigapubPostbackHash(userId, projectId, rewardId, a, GIGAPUB_SECRET_KEY);
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(hash));
+  });
+  if (!hashOk) {
+    console.error('postback: hash mismatch, userId', userId, 'rewardId', rewardId);
+    return res.status(403).send('Invalid hash');
+  }
+  const telegram_id = Number(userId);
+  const settings = await getSettings();
+  const user = await getOrCreateUser(telegram_id, null, null);
+  if (!user) return res.status(500).send('User lookup failed');
+  const share = Math.min(100, Math.max(0, Number(settings.offerwall_user_share_percent != null ? settings.offerwall_user_share_percent : 40)));
+  const cap = Number(settings.offerwall_max_reward || 5);
+  const credit = Math.min(cap, Math.round(raw * share) / 100);
+  if (credit <= 0) return res.status(400).send('Invalid amount');
+  const dbRewardId = 'bot' + GIGAPUB_BOT_ID + ':' + rewardId;
+  // BD gate uses the STORED user country only (req IP is Gigapub's).
+  const bdBlocked = !settings.bd_allowed && user.country === 'BD';
+  const manual = !settings.offerwall_enabled || settings.offerwall_manual_approval !== false ||
+    !settings.offerwall_unit_verified || !!user.banned || bdBlocked;
+  const existing = await supabase.from('offerwall_rewards')
+    .select('id, status, amount').eq('reward_id', dbRewardId).single();
+  if (existing.data) {
+    if (existing.data.status === 'pending' && !manual) {
+      const credit0 = Number(existing.data.amount || 0);
+      const upd0 = await supabase.from('offerwall_rewards')
+        .update({ status: 'credited' }).eq('id', existing.data.id).eq('status', 'pending').select('id');
+      if (!upd0.error && upd0.data && upd0.data.length && credit0 > 0) {
+        const nb0 = Math.round((Number(user.balance || 0) + credit0) * 100) / 100;
+        const bal0 = await supabase.from('users')
+          .update({ balance: nb0, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+        if (bal0.error) {
+          await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('id', existing.data.id);
+          return res.status(500).send('Credit failed');
+        }
+        await insertEvent('transactions', {
+          telegram_id, kind: 'offerwall', amount: credit0,
+          label: 'OfferWall task', status: 'credited'
+        }, null, user);
+      }
+    }
+    return res.send('OK'); // duplicate: already recorded/credited once
+  }
+  const rowStatus = manual ? 'pending' : 'credited';
+  let ins = await insertEvent('offerwall_rewards', {
+    telegram_id, reward_id: dbRewardId, amount: credit, raw_amount: raw,
+    user_share_percent: share, provider: 'gigapub',
+    status: rowStatus, description: 'Gigapub Bot OfferWall (' + GIGAPUB_BOT_ID + ')'
+  }, null, user);
+  if (ins.error && /column|schema cache/i.test(ins.error.message || '')) {
+    ins = await insertEvent('offerwall_rewards', {
+      telegram_id, reward_id: dbRewardId, amount: credit, provider: 'gigapub', status: rowStatus
+    }, null, user);
+  }
+  if (ins.error) {
+    if (isUniqueViolation(ins.error)) return res.send('OK'); // race: duplicate
+    console.error('postback insert failed', ins.error.message);
+    return res.status(500).send('Record failed');
+  }
+  if (manual) return res.send('OK'); // pending for admin approval
+  const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
+  const bal = await supabase.from('users')
+    .update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+  if (bal.error) {
+    // Roll the row back to pending so Gigapub's retry (or admin approve)
+    // credits it — never leave a "credited" row with no balance change.
+    await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('reward_id', dbRewardId);
+    console.error('postback balance update failed', bal.error.message);
+    return res.status(500).send('Credit failed');
+  }
+  await insertEvent('transactions', {
+    telegram_id, kind: 'offerwall', amount: credit,
+    label: 'OfferWall task', status: 'credited'
+  }, null, user);
+  return res.send('OK');
+});
+
+
 // ---- Admin OfferWall approvals (manual approval section) ----
 // GET /admin/offerwall -> conversions + stats. Approve credits the user
 // balance exactly once (status guard pending->credited); reject only
@@ -1612,3 +1751,4 @@ module.exports.initDataError = initDataError;
 module.exports.adminAuth = adminAuth;
 module.exports.isMemberStatus = isMemberStatus;
 module.exports.levelFor = levelFor;
+module.exports.gigapubPostbackHash = gigapubPostbackHash;
