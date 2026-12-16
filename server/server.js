@@ -61,6 +61,22 @@ const PORT = process.env.PORT || 3000;
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const CHANNEL_ID = process.env.TG_CHANNEL_ID || '';
 const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
+// Gigapub Bot placement (bot-chat ads), separate from Mini App project 6309.
+// Kamrul applied 2026-12-16, Bot ID 9708, approval PENDING.
+// Public Gigapub docs (docs.giga.pub, checked 2026-12-16) document only
+// Mini App showGiga()/OfferWall and OpenRTB for exchanges — no public
+// bot-chat ad API/endpoint. So this stays OFF by default and does nothing
+// until Gigapub approves 9708 and provides its integration instructions
+// (endpoint/token). Do NOT invent an endpoint; do NOT touch 6309.
+const GIGAPUB_BOT_ID = process.env.GIGAPUB_BOT_ID || '9708';
+const GIGAPUB_BOT_ADS_ENABLED = process.env.GIGAPUB_BOT_ADS_ENABLED === '1';
+async function maybeSendGigapubBotAd(chatId) {
+  if (!GIGAPUB_BOT_ADS_ENABLED || !GIGAPUB_BOT_ID) return false;
+  // TODO after Gigapub approval: implement exactly per their bot-placement
+  // instructions for Bot ID 9708, then set GIGAPUB_BOT_ADS_ENABLED=1 on Render.
+  console.log('[gigapub-bot] enabled but no documented bot-chat API yet, botId=' + GIGAPUB_BOT_ID);
+  return false;
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL || 'https://placeholder.supabase.co',
@@ -312,7 +328,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'ad-speed-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-9708-prepared-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1237,6 +1253,7 @@ app.post('/history', async (req, res) => {
   await pull('checkins', r => ({ type: 'Check-in', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('mission_claims', r => ({ type: 'Mission bonus', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('withdrawals', r => ({ type: 'Withdraw ' + (r.method || ''), amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
+  await pull('task_completions', r => r.status === 'credited' ? ({ type: 'Telegram task reward', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }) : null);
   await pull('offerwall_rewards', r => ({ type: 'OfferWall task', amount: Number(r.amount || 0), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
   await pull('transactions', r => r.kind === 'offerwall' ? null : ({ type: r.label || 'Transaction', amount: Number(r.amount || 0), status: r.status || '', date: r.created_at }));
   rows.sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -1529,6 +1546,7 @@ app.post('/telegram-webhook', async (req, res) => {
     form.append('caption', caption); form.append('parse_mode', 'HTML');
     form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: 'https://jrkamrul85.github.io/profitway/' } }], [{ text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
     await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
+    maybeSendGigapubBotAd(msg.chat.id).catch(() => {});
   } catch (e) { console.error('webhook', e.message); }
 });
 
