@@ -563,6 +563,8 @@
       try { localStorage.removeItem('pw_pending_ref'); } catch (e) {}
       if (typeof b.balance === 'number') state.balance = b.balance;
       if (typeof b.total_ads === 'number') state.totalAds = b.total_ads;
+      if (typeof b.ads_today === 'number') { state.adsToday = b.ads_today; state.dayBucket = dayKey(); }
+      if (typeof b.ads_hour === 'number') { state.adsHour = b.ads_hour; state.hourBucket = hourKey(); }
       state.allowed = b.allowed !== false;
       if (typeof b.referral_count === 'number') state.refCount = b.referral_count;
       if (typeof b.referral_verified === 'number') state.refVerified = b.referral_verified;

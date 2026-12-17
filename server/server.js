@@ -355,11 +355,26 @@ async function countryBlocked(user, settings, req) {
   }
   return !!(user && user.country === 'BD');
 }
-function utcDayStart() {
-  const d = new Date();
+// All daily/hourly buckets use Asia/Dhaka calendar time (UTC+6, no DST),
+// matching what the Mini App shows ("আজ বাকি" resets at Dhaka midnight).
+// Previously /ad-reward used a rolling 24h window while the app showed a
+// calendar day, so a user who hit 200 yesterday saw "0 today / 200 left"
+// yet was refused with "daily limit reached" until 24h had passed.
+const DHAKA_OFFSET_MS = 6 * 3600 * 1000;
+function dhakaDayStart(now = Date.now()) {
+  const d = new Date(now + DHAKA_OFFSET_MS);
   d.setUTCHours(0, 0, 0, 0);
-  return d.toISOString();
+  return new Date(d.getTime() - DHAKA_OFFSET_MS).toISOString();
 }
+function dhakaHourStart(now = Date.now()) {
+  const d = new Date(now + DHAKA_OFFSET_MS);
+  d.setUTCMinutes(0, 0, 0);
+  return new Date(d.getTime() - DHAKA_OFFSET_MS).toISOString();
+}
+function dhakaDateString(now = Date.now()) {
+  return new Date(now + DHAKA_OFFSET_MS).toISOString().slice(0, 10);
+}
+function utcDayStart() { return dhakaDayStart(); }
 
 // Daily missions — defined once, shared by status + claim. Bonus values
 // come from settings so the admin can lower them without a code change.
@@ -372,7 +387,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-bot-postback-get-9708-2', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'dhaka-day-limit-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -736,8 +751,8 @@ app.post('/ad-reward', async (req, res) => {
   const settings = await getSettings();
   if (settings.gigapub_enabled === false) return res.status(403).json({ credited: false, error: 'ads disabled by admin' });
   // Fast path: all independent reads in parallel (was 6 serial round trips).
-  const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
-  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const hourAgo = dhakaHourStart();
+  const dayAgo = dhakaDayStart();
   const [existing, user, h, d, lastAd] = await Promise.all([
     supabase.from('ad_events').select('id').eq('reward_id', reward_id).single(),
     getOrCreateUser(telegram_id, null, req),
@@ -885,10 +900,14 @@ app.post('/me', async (req, res) => {
   const refRows = refs.data || [];
   const checkinRows = await supabase.from('checkins').select('checkin_date, day_number').eq('telegram_id', telegram_id).order('checkin_date', { ascending: false }).limit(7);
   const level = settings.levels_enabled ? levelFor(user.total_ads || 0) : LEVEL_THRESHOLDS[0];
+  const [adsTodayQ, adsHourQ] = await Promise.all([
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dhakaDayStart()),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dhakaHourStart())
+  ]);
   return res.json({
     telegram_id: user.telegram_id, name: user.name, username: user.username,
     country: user.country || detectCountry(req) || 'unknown',
-    balance: Number(user.balance || 0), total_ads: user.total_ads || 0,
+    balance: Number(user.balance || 0), total_ads: user.total_ads || 0, ads_today: adsTodayQ.count || 0, ads_hour: adsHourQ.count || 0,
     level, banned: !!user.banned,
     allowed: !(await countryBlocked(user, settings, req)),
     bd_allowed: !!settings.bd_allowed,
@@ -913,8 +932,8 @@ app.post('/checkin', async (req, res) => {
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
   const rewards = String(settings.checkin_rewards || '0.5,0.5,0.5,1,1,1.5,2').split(',').map(Number);
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const today = dhakaDateString();
+  const yesterday = dhakaDateString(Date.now() - 86400000);
   const prev = await supabase.from('checkins').select('checkin_date, day_number').eq('telegram_id', telegram_id).order('checkin_date', { ascending: false }).limit(1);
   const last = prev.data && prev.data.length ? prev.data[0] : null;
   if (last && last.checkin_date === today) return res.json({ credited: false, duplicate: true, balance: Number(user.balance || 0), streak: last.day_number });
@@ -942,7 +961,7 @@ app.post('/missions/status', async (req, res) => {
   const dayStart = utcDayStart();
   const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayStart);
   const adsToday = count || 0;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dhakaDateString();
   const claimed = await supabase.from('mission_claims').select('mission_key').eq('telegram_id', telegram_id).eq('claim_date', today);
   const claimedKeys = new Set((claimed.data || []).map(r => r.mission_key));
   return res.json({
@@ -974,7 +993,7 @@ app.post('/missions/claim', async (req, res) => {
   if ((count || 0) < mission.ads) return res.status(400).json({ credited: false, error: 'mission not complete yet', ads_today: count || 0 });
   // Idempotency: unique (telegram_id, mission_key, claim_date) — a second
   // claim the same day fails on the constraint instead of double-paying.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dhakaDateString();
   const ins = await insertEvent('mission_claims', { telegram_id, mission_key, claim_date: today, reward: mission.bonus }, req, user, { select: true, single: true });
   if (ins.error) return res.json({ credited: false, duplicate: true, error: 'already claimed today' });
   const newBalance = Math.round((Number(user.balance || 0) + mission.bonus) * 100) / 100;
