@@ -244,6 +244,11 @@
       <div class="card">
         <h3>⚙️ গ্লোবাল সেটিংস</h3>
         <div class="card-sub">শুধু গ্লোবাল সেটিংস — রেফারেল ও টাস্কের সেটিংস তাদের নিজের সেকশনে আছে।</div>
+        <div class="sec-label">🛠️ Maintenance Mode</div>
+        <label class="check"><input type="checkbox" id="sMaintenance"><span><b>Maintenance Mode চালু</b><span>ON থাকলে বট, Mini App, আয় ও উইথড্র সব বন্ধ থাকবে — ইউজার শুধু maintenance নোটিশ দেখবে, ব্যালেন্স নিরাপদ থাকবে।</span></span></label>
+        <label>Maintenance নোটিশের লেখা</label>
+        <textarea id="sMaintenanceMsg" rows="3" placeholder="নোটিশের লেখা লিখুন…" style="width:100%"></textarea>
+        <p class="muted">নোট: Supabase-এ migration_maintenance.sql চালানো না হলে এই টগল সেভ হবে না — তখন maintenance code default দিয়েই ON থাকবে।</p>
         <div class="sec-label">💰 অ্যাড ও রিওয়ার্ড</div>
         <div class="form-grid">
           <div><label>প্রতি অ্যাডে রিওয়ার্ড (৳)</label><input id="sReward" type="number" step="0.01" value="0.06"></div>
@@ -354,6 +359,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=39"></script>
+<script src="admin.js?v=40"></script>
 </body>
 </html>

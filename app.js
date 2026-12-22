@@ -488,10 +488,26 @@
   // Admin settings sync: every amount/limit shown comes from the server.
   // Wake the free-tier server early so the first ad reward is fast.
   if (CFG.apiBase) { try { fetch(CFG.apiBase + '/ping').catch(function () {}); } catch (e) {} }
+  // Maintenance mode: full-screen overlay blocks the whole UI.
+  function showMaintenance(message, channelUsername) {
+    var old = document.getElementById('maintenanceOverlay'); if (old) old.remove();
+    var ch = String(channelUsername || '@ProfitWayBDBot').replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, '');
+    var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var div = document.createElement('div');
+    div.id = 'maintenanceOverlay';
+    div.setAttribute('style', 'position:fixed;inset:0;z-index:99999;background:#1a0505;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;');
+    div.innerHTML = '<div style="max-width:420px"><div style="font-size:56px;margin-bottom:16px">🛠️</div>'
+      + '<div style="font-size:22px;font-weight:800;color:#f5c542;margin-bottom:14px">Maintenance Mode</div>'
+      + '<p style="font-size:16px;line-height:1.7;margin:0 0 22px">' + esc(message || 'ProfitWay এখন Maintenance Mode-এ আছে। আপনার ব্যালেন্স ও হিসাব সম্পূর্ণ নিরাপদ আছে।') + '</p>'
+      + '<a href="https://t.me/' + esc(ch) + '" target="_blank" rel="noopener" style="display:inline-block;background:#f5c542;color:#1a0505;font-weight:800;padding:14px 28px;border-radius:14px;text-decoration:none;font-size:16px">📢 আমাদের চ্যানেল</a></div>';
+    document.body.appendChild(div);
+  }
   function loadSettings() {
     if (!CFG.apiBase) return Promise.resolve();
     return fetch(CFG.apiBase + '/settings').then(function (r) { return r.json(); }).then(function (j) {
       var st = j && j.settings; if (!st) return;
+      if (st.maintenance_mode) { showMaintenance(st.maintenance_message, st.channel_username); }
+      else { var mo = document.getElementById('maintenanceOverlay'); if (mo) mo.remove(); }
       if (st.reward_per_ad != null) CFG.rewardPerAd = Number(st.reward_per_ad);
       if (st.hourly_limit != null) CFG.hourlyLimit = Number(st.hourly_limit);
       if (st.daily_limit != null) CFG.dailyLimit = Number(st.daily_limit);

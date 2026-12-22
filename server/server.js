@@ -387,7 +387,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'dhaka-day-limit-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -407,7 +407,22 @@ const pubCache = {};
 function pubCached(k){const c=pubCache[k];return c&&Date.now()-c.at<30000?c.val:null;}
 function pubStore(k,v){pubCache[k]={val:v,at:Date.now()};}
 function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCache=null;}
+// ---- Maintenance mode (Kamrul, 2026-12-22) ----
+// Default ON in code so it is live immediately, even before the DB
+// columns exist (supabase/migration_maintenance.sql, run only with
+// Kamrul's approval). Once migrated, the DB value wins: admin toggle
+// OFF in the panel turns maintenance off; until then, turning it off
+// means changing this default and redeploying.
+const MAINTENANCE_MESSAGE = '🛠️ ProfitWay এখন Maintenance Mode-এ আছে। এই মুহূর্তে বটের কাজ সাময়িকভাবে বন্ধ রয়েছে। আপনার ব্যালেন্স ও হিসাব সম্পূর্ণ নিরাপদ আছে। কাজ আবার চালু হলে চ্যানেলে জানিয়ে দেওয়া হবে। ধৈর্য ধরার জন্য ধন্যবাদ।';
+function maintenanceBlock(settings, res) {
+  if (settings && settings.maintenance_mode) {
+    res.status(503).json({ ok: false, credited: false, maintenance: true, error: settings.maintenance_message || MAINTENANCE_MESSAGE });
+    return true;
+  }
+  return false;
+}
 const SETTINGS_DEFAULTS = {
+  maintenance_mode: true, maintenance_message: MAINTENANCE_MESSAGE,
   offerwall_user_share_percent: 100, offerwall_unit_verified: true, offerwall_manual_approval: false,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
@@ -481,6 +496,7 @@ app.post('/task-complete', async (req, res) => {
   if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
+  if (maintenanceBlock(await getSettings(), res)) return;
   // Admin-added task: verify against THAT task's channel, not the default.
   let requestedTask = null;
   if (task_id) {
@@ -660,6 +676,7 @@ app.post('/web-visit/start', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
@@ -688,6 +705,7 @@ app.post('/web-visit/verify', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
@@ -734,7 +752,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','earn_notice','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','earn_notice','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus','maintenance_mode','maintenance_message'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   res.setHeader('Cache-Control', 'public, max-age=30');
@@ -749,6 +767,7 @@ app.post('/ad-reward', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   if (settings.gigapub_enabled === false) return res.status(403).json({ credited: false, error: 'ads disabled by admin' });
   // Fast path: all independent reads in parallel (was 6 serial round trips).
   const hourAgo = dhakaHourStart();
@@ -837,6 +856,7 @@ app.post('/withdraw-request', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   if (Number(amount) < Number(settings.min_withdraw)) return res.status(400).json({ ok: false, error: 'below minimum withdraw' });
   const methodKey = 'withdraw_' + String(method).toLowerCase();
   if (!['bkash','nagad','rocket','recharge','binance'].includes(String(method).toLowerCase()) || settings[methodKey] === false) {
@@ -893,7 +913,7 @@ app.post('/me', async (req, res) => {
       }
     }
   } catch (e) { /* non-fatal */ }
-  try { await checkRefMilestones(telegram_id, settings); } catch(e){}
+  if (!settings.maintenance_mode) { try { await checkRefMilestones(telegram_id, settings); } catch(e){} }
   const claims = await supabase.from('referral_milestone_claims').select('tier,amount').eq('telegram_id', telegram_id);
   const claimedTiers = (claims.data||[]).map(c=>c.tier);
   const refs = await supabase.from('referrals').select('verified, commission_earned').eq('referrer_id', telegram_id);
@@ -927,6 +947,7 @@ app.post('/checkin', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
@@ -980,6 +1001,7 @@ app.post('/missions/claim', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   if (!settings.missions_enabled) return res.status(400).json({ credited: false, error: 'missions disabled' });
   const mission = missionDefs(settings).find(m => m.key === mission_key);
   if (!mission) return res.status(400).json({ credited: false, error: 'unknown mission' });
@@ -1057,6 +1079,7 @@ app.post('/offerwall-reward', async (req, res) => {
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
   if (!settings.offerwall_enabled) return res.status(400).json({ credited: false, error: 'offerwall disabled' });
   // Unit not yet verified: still RECORD the claim as pending (manual
   // approval protects payout); never auto-credit until verified.
@@ -1694,14 +1717,14 @@ app.get('/admin/settings', async (req, res) => {
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'earn_notice', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus'];
+  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'earn_notice', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus', 'maintenance_mode', 'maintenance_message'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
   patch.updated_at = new Date().toISOString();
   let upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
   if (upd.error && /column|schema cache/i.test(upd.error.message || '')) {
     // New amount columns not migrated yet — save the rest, report the gap.
-    const newFields = ['web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval'];
+    const newFields = ['maintenance_mode', 'maintenance_message', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval'];
     const skipped = newFields.filter(k => patch[k] !== undefined);
     for (const k of newFields) delete patch[k];
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
@@ -1722,6 +1745,21 @@ app.post('/telegram-webhook', async (req, res) => {
     const msg = req.body && req.body.message;
     if (!msg || !msg.chat || !msg.text) return;
     const command = (msg.text.trim().split(/\s+/)[0] || '').split('@')[0].toLowerCase();
+    if (command === '/start' || command === '/offers') {
+      const settings = await getSettings();
+      if (settings.maintenance_mode) {
+        await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: msg.chat.id,
+            text: settings.maintenance_message || MAINTENANCE_MESSAGE,
+            reply_markup: { inline_keyboard: [[{ text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }
+          })
+        });
+        return;
+      }
+    }
     if (command === '/offers') {
       await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
         method: 'POST',
@@ -1738,7 +1776,7 @@ app.post('/telegram-webhook', async (req, res) => {
     const name = String((msg.from && msg.from.first_name) || 'বন্ধু').replace(/[<>&]/g, '');
     const payload = (msg.text.split(/\s+/)[1] || '').trim();
     const refMatch = payload.match(/^(?:ref_)?(\d+)$/);
-    const appUrl = 'https://jrkamrul85.github.io/profitway/?v=84' + (refMatch ? '&ref=' + refMatch[1] : '');
+    const appUrl = 'https://jrkamrul85.github.io/profitway/?v=86' + (refMatch ? '&ref=' + refMatch[1] : '');
     const caption = `🎉✨ <b>ProfitWay-তে স্বাগতম, ${name}!</b> ✨🎉
 ━━━━━━━━━━━━━━━
 💰 <b>প্রতিদিন ফ্রিতে আয় করুন!</b>

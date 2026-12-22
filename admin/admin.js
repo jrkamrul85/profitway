@@ -398,6 +398,7 @@
       set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
+      set('sMaintenance', s.maintenance_mode); var mm=document.getElementById('sMaintenanceMsg'); if(mm) mm.value=s.maintenance_message||'';
       set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
       set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username); updateChannelLink();
     }).catch(function () {});
@@ -748,6 +749,8 @@
         checkin_rewards: document.getElementById('sCheckinRewards').value.trim(),
         withdraw_fee_percent: parseFloat(document.getElementById('sWdFee').value) || 0,
         withdraw_presets: document.getElementById('sWdPresets').value.trim(),
+        maintenance_mode: document.getElementById('sMaintenance').checked,
+        maintenance_message: document.getElementById('sMaintenanceMsg').value.trim(),
         support_username: document.getElementById('sSupport').value.trim(),
         channel_username: document.getElementById('sChannel').value.trim()
     };
@@ -760,7 +763,7 @@
     });
     adminFetch('/admin/settings', { method: 'POST', body: JSON.stringify(payload) }).then(function (d) {
         if (d && d._migration_needed && d._migration_needed.length) {
-          msg(msgId, '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু নতুন টাকার ফিল্ডগুলোর জন্য Supabase-এ migration_amounts.sql চালাতে হবে।');
+          msg(msgId, '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু কিছু নতুন ফিল্ড (' + d._migration_needed.join(', ') + ') সেভ হয়নি — Supabase-এ সংশ্লিষ্ট migration (maintenance-এর জন্য migration_maintenance.sql) চালাতে হবে।');
           toast('⚠️ Migration দরকার — নতুন ফিল্ড সেভ হয়নি', false);
         } else { msg(msgId, '✅ Settings saved to server.'); toast('✅ সেটিংস সেভ হয়েছে'); }
       })
