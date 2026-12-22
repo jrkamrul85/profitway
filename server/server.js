@@ -387,7 +387,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-off-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -408,11 +408,10 @@ function pubCached(k){const c=pubCache[k];return c&&Date.now()-c.at<30000?c.val:
 function pubStore(k,v){pubCache[k]={val:v,at:Date.now()};}
 function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCache=null;}
 // ---- Maintenance mode (Kamrul, 2026-12-22) ----
-// Default ON in code so it is live immediately, even before the DB
-// columns exist (supabase/migration_maintenance.sql, run only with
-// Kamrul's approval). Once migrated, the DB value wins: admin toggle
-// OFF in the panel turns maintenance off; until then, turning it off
-// means changing this default and redeploying.
+// Turned OFF by Kamrul late 2026-12-22 (resume). Default OFF in code;
+// DB columns still pending (supabase/migration_maintenance.sql, run
+// only with Kamrul's approval). Once migrated, the DB value wins and
+// the admin panel toggle controls it.
 const MAINTENANCE_MESSAGE = '🛠️ ProfitWay এখন Maintenance Mode-এ আছে। এই মুহূর্তে বটের কাজ সাময়িকভাবে বন্ধ রয়েছে। আপনার ব্যালেন্স ও হিসাব সম্পূর্ণ নিরাপদ আছে। কাজ আবার চালু হলে চ্যানেলে জানিয়ে দেওয়া হবে। ধৈর্য ধরার জন্য ধন্যবাদ।';
 function maintenanceBlock(settings, res) {
   if (settings && settings.maintenance_mode) {
@@ -422,7 +421,7 @@ function maintenanceBlock(settings, res) {
   return false;
 }
 const SETTINGS_DEFAULTS = {
-  maintenance_mode: true, maintenance_message: MAINTENANCE_MESSAGE,
+  maintenance_mode: false, maintenance_message: MAINTENANCE_MESSAGE,
   offerwall_user_share_percent: 100, offerwall_unit_verified: true, offerwall_manual_approval: false,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
