@@ -387,7 +387,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-2', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-off-2', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -422,7 +422,7 @@ function maintenanceBlock(settings, res) {
   return false;
 }
 const SETTINGS_DEFAULTS = {
-  maintenance_mode: true, maintenance_message: MAINTENANCE_MESSAGE,
+  maintenance_mode: false, maintenance_message: MAINTENANCE_MESSAGE,
   offerwall_user_share_percent: 100, offerwall_unit_verified: true, offerwall_manual_approval: false,
   web_visit_reward: 0.30, channel_task_reward: 1.00,
   checkin_rewards: '0.5,0.5,0.5,1,1,1.5,2',
