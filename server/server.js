@@ -387,7 +387,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'work-window-10-18', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-manual-override-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -433,8 +433,18 @@ function workWindowOpen(settings, nowMs) {
   const h = dhakaHourNow(now);
   return h >= 10 && h < 18;
 }
+function nextDhaka10am(nowMs) {
+  const now = nowMs || Date.now();
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(new Date(now));
+  const g = t => Number(parts.find(x => x.type === t).value);
+  // 10:00 Asia/Dhaka = 04:00 UTC same Dhaka calendar day.
+  let t = Date.UTC(g('year'), g('month') - 1, g('day'), 4, 0, 0);
+  if (t <= now) t += 24 * 60 * 60 * 1000;
+  return new Date(t).toISOString();
+}
 function effectiveSettings(raw) {
   const st = Object.assign({}, raw);
+  st.maintenance_manual = !!raw.maintenance_mode;
   const open = workWindowOpen(st);
   st.work_window_open = open;
   st.work_hours = '10:00-18:00 Asia/Dhaka';
@@ -448,6 +458,7 @@ function effectiveSettings(raw) {
   } else if (st.maintenance_mode && !st.maintenance_message) {
     st.maintenance_message = MAINTENANCE_MESSAGE;
   }
+  st.maintenance_effective = !!st.maintenance_mode;
   return st;
 }
 function maintenanceBlock(settings, res) {
@@ -468,6 +479,22 @@ const SETTINGS_DEFAULTS = {
   ref_tier2_count: 20, ref_tier2_bonus: 50, ref_tier3_count: 50, ref_tier3_bonus: 200
 };
 let settingsCache = null, settingsCacheAt = 0;
+async function getRawSettings() {
+  if (settingsCache && Date.now() - settingsCacheAt < 30000) return Object.assign({}, settingsCache);
+  const { data } = await supabase.from('settings').select('*').eq('id', 1).single();
+  if (data) { settingsCache = Object.assign({}, SETTINGS_DEFAULTS, data); settingsCacheAt = Date.now(); return Object.assign({}, settingsCache); }
+  return Object.assign({}, SETTINGS_DEFAULTS);
+}
+function adminSettingsView(raw) {
+  const eff = effectiveSettings(raw);
+  return Object.assign({}, raw, {
+    maintenance_manual: !!raw.maintenance_mode,
+    maintenance_effective: eff.maintenance_effective,
+    work_window_open: eff.work_window_open,
+    work_hours: eff.work_hours,
+    _effective: { maintenance_mode: eff.maintenance_mode, bd_allowed: eff.bd_allowed, work_window_open: eff.work_window_open, work_override_until: raw.work_override_until || null }
+  });
+}
 async function getSettings() {
   if (settingsCache && Date.now() - settingsCacheAt < 30000) return effectiveSettings(settingsCache);
   const { data } = await supabase.from('settings').select('*').eq('id', 1).single();
@@ -1748,7 +1775,9 @@ app.post('/admin/broadcast', async (req, res) => {
 app.get('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  return res.json(await getSettings());
+  // Admin form must show the SAVED (manual) values, not the effective
+  // work-window values, or OFF can never be seen/saved at night.
+  return res.json(adminSettingsView(await getRawSettings()));
 });
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
@@ -1756,6 +1785,16 @@ app.post('/admin/settings', async (req, res) => {
   const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'earn_notice', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus', 'maintenance_mode', 'maintenance_message', 'work_override_until'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
+  // Manual toggle is master (Kamrul, 2026-12-27 night): saving
+  // maintenance OFF outside 10:00-18:00 opens work until next 10:00
+  // Dhaka; saving ON closes immediately and clears any override.
+  // Admin UI only sends maintenance_mode when it changed, or when
+  // effective maintenance is on but manual is off (explicit re-open).
+  if (patch.maintenance_mode === false && patch.work_override_until === undefined) {
+    const h = dhakaHourNow();
+    if (h < 10 || h >= 18) patch.work_override_until = nextDhaka10am();
+  }
+  if (patch.maintenance_mode === true) patch.work_override_until = null;
   patch.updated_at = new Date().toISOString();
   let upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
   if (upd.error && /column|schema cache/i.test(upd.error.message || '')) {
@@ -1766,11 +1805,11 @@ app.post('/admin/settings', async (req, res) => {
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
     if (upd.error) return res.status(500).json({ error: upd.error.message });
     pubInvalidate();
-    return res.json(Object.assign({}, effectiveSettings(Object.assign({}, SETTINGS_DEFAULTS, upd.data)), { _migration_needed: skipped }));
+    return res.json(Object.assign({}, adminSettingsView(Object.assign({}, SETTINGS_DEFAULTS, upd.data)), { _migration_needed: skipped }));
   }
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   pubInvalidate();
-  return res.json(effectiveSettings(Object.assign({}, SETTINGS_DEFAULTS, upd.data)));
+  return res.json(adminSettingsView(Object.assign({}, SETTINGS_DEFAULTS, upd.data)));
 });
 
 

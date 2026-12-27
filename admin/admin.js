@@ -399,11 +399,24 @@
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
       set('sMaintenance', s.maintenance_mode); var mm=document.getElementById('sMaintenanceMsg'); if(mm) mm.value=s.maintenance_message||'';
+      window._pwMaintManual = !!s.maintenance_mode;
+      window._pwMaintEffective = !!(s._effective ? s._effective.maintenance_mode : s.maintenance_effective);
+      var ob=document.getElementById('sMaintOpenNow'); if(ob) ob.style.display=(!window._pwMaintManual&&window._pwMaintEffective)?'':'none';
+      var ms=document.getElementById('sMaintenanceStatus');
+      if(ms){ ms.textContent = window._pwMaintEffective
+        ? (window._pwMaintManual ? '🔴 এখন Maintenance ON (manual) — সব কাজ বন্ধ। OFF করে সেভ করলেই কাজ চালু হবে।' : '🟠 এখন কাজ বন্ধ (সকাল ১০টা–সন্ধ্যা ৬টার বাইরে)। “এখনই manual কাজ চালু করুন” বোতাম চাপলেই পরের সকাল ১০টা পর্যন্ত কাজ চালু হবে।')
+        : '🟢 এখন কাজ চালু আছে।'; }
       set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
       set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username); updateChannelLink();
     }).catch(function () {});
   }
 
+  window.openWorkNow = function () {
+    if (!live.authed) { toast('🔐 আগে লগইন করুন', false); return; }
+    adminFetch('/admin/settings', { method: 'POST', body: JSON.stringify({ maintenance_mode: false }) })
+      .then(function () { toast('✅ কাজ চালু করা হয়েছে'); loadLiveSettings(); })
+      .catch(function () { toast('❌ চালু করা যায়নি', false); });
+  };
   window.updateChannelLink = function () {
     var inp = document.getElementById('sChannel');
     var a = document.getElementById('channelLink');
@@ -749,11 +762,15 @@
         checkin_rewards: document.getElementById('sCheckinRewards').value.trim(),
         withdraw_fee_percent: parseFloat(document.getElementById('sWdFee').value) || 0,
         withdraw_presets: document.getElementById('sWdPresets').value.trim(),
-        maintenance_mode: document.getElementById('sMaintenance').checked,
         maintenance_message: document.getElementById('sMaintenanceMsg').value.trim(),
         support_username: document.getElementById('sSupport').value.trim(),
         channel_username: document.getElementById('sChannel').value.trim()
     };
+    // Send maintenance_mode only when toggled, or to explicitly
+    // re-open when window-closed but manual OFF — otherwise saving
+    // other settings at night would silently open/close work.
+    var _maintChecked = document.getElementById('sMaintenance').checked;
+    if (_maintChecked !== window._pwMaintManual) payload.maintenance_mode = _maintChecked;
     // Never overwrite a saved value with NaN/empty if the form had not
     // finished loading when Save was tapped.
     Object.keys(payload).forEach(function (k) {
@@ -766,6 +783,7 @@
           msg(msgId, '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু কিছু নতুন ফিল্ড (' + d._migration_needed.join(', ') + ') সেভ হয়নি — Supabase-এ সংশ্লিষ্ট migration (maintenance-এর জন্য migration_maintenance.sql) চালাতে হবে।');
           toast('⚠️ Migration দরকার — নতুন ফিল্ড সেভ হয়নি', false);
         } else { msg(msgId, '✅ Settings saved to server.'); toast('✅ সেটিংস সেভ হয়েছে'); }
+        loadLiveSettings();
       })
       .catch(function () { msg(msgId, 'Save failed — server unreachable.'); });
   };
