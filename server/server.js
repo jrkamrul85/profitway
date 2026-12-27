@@ -387,7 +387,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-off-2', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'work-window-10-18', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -413,7 +413,43 @@ function pubInvalidate(){for(const k in pubCache)delete pubCache[k];settingsCach
 // DB columns still pending (supabase/migration_maintenance.sql, run
 // only with Kamrul's approval). Once migrated, the DB value wins and
 // the admin panel toggle controls it.
-const MAINTENANCE_MESSAGE = '🛠️ ProfitWay এখন Maintenance Mode-এ আছে। এই মুহূর্তে বটের কাজ সাময়িকভাবে বন্ধ রয়েছে। আপনার ব্যালেন্স ও হিসাব সম্পূর্ণ নিরাপদ আছে। আগামীকাল সকাল ১১টায় আবার চালু হবে ইনশাআল্লাহ। ধৈর্য ধরার জন্য ধন্যবাদ।';
+const MAINTENANCE_MESSAGE = '🛠️ ProfitWay এখন Maintenance Mode-এ আছে। সকাল ১০টা থেকে সন্ধ্যা ৬টা পর্যন্ত কাজ চালু থাকে — এই সময়ের বাইরে সবার জন্য কাজ বন্ধ। আপনার ব্যালেন্স ও হিসাব সম্পূর্ণ নিরাপদ আছে। সকাল ১০টায় আবার কাজ চালু হবে ইনশাআল্লাহ। ধৈর্য ধরার জন্য ধন্যবাদ।';
+// ---- Regular work window (Kamrul, 2026-12-27 19:20 Dhaka) ----
+// Every day 10:00-18:00 Asia/Dhaka work is OPEN for everyone; outside
+// that window FULL maintenance blocks everybody (BD, VPN, any IP).
+// Server enforces it itself, so no daily admin action/code is needed.
+// Extension only on Kamrul's word: admin sets work_override_until
+// (ISO timestamp) to keep work open past 18:00 until that moment.
+// Manual maintenance_mode=true in DB still closes work at any hour.
+function dhakaHourNow(nowMs) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', hour12: false }).formatToParts(new Date(nowMs || Date.now()));
+  const h = parts.find(x => x.type === 'hour');
+  return h ? Number(h.value) % 24 : 0;
+}
+function workWindowOpen(settings, nowMs) {
+  const now = nowMs || Date.now();
+  const until = settings && settings.work_override_until ? Date.parse(settings.work_override_until) : NaN;
+  if (isFinite(until) && until > now) return true;
+  const h = dhakaHourNow(now);
+  return h >= 10 && h < 18;
+}
+function effectiveSettings(raw) {
+  const st = Object.assign({}, raw);
+  const open = workWindowOpen(st);
+  st.work_window_open = open;
+  st.work_hours = '10:00-18:00 Asia/Dhaka';
+  if (open && !st.maintenance_mode) {
+    // Inside the window BD users work directly, no VPN/IP needed.
+    st.bd_allowed = true;
+  }
+  if (!open) {
+    st.maintenance_mode = true;
+    st.maintenance_message = MAINTENANCE_MESSAGE;
+  } else if (st.maintenance_mode && !st.maintenance_message) {
+    st.maintenance_message = MAINTENANCE_MESSAGE;
+  }
+  return st;
+}
 function maintenanceBlock(settings, res) {
   if (settings && settings.maintenance_mode) {
     res.status(503).json({ ok: false, credited: false, maintenance: true, error: settings.maintenance_message || MAINTENANCE_MESSAGE });
@@ -433,10 +469,10 @@ const SETTINGS_DEFAULTS = {
 };
 let settingsCache = null, settingsCacheAt = 0;
 async function getSettings() {
-  if (settingsCache && Date.now() - settingsCacheAt < 30000) return settingsCache;
+  if (settingsCache && Date.now() - settingsCacheAt < 30000) return effectiveSettings(settingsCache);
   const { data } = await supabase.from('settings').select('*').eq('id', 1).single();
-  if (data) { settingsCache = Object.assign({}, SETTINGS_DEFAULTS, data); settingsCacheAt = Date.now(); return settingsCache; }
-  return Object.assign({}, SETTINGS_DEFAULTS, {
+  if (data) { settingsCache = Object.assign({}, SETTINGS_DEFAULTS, data); settingsCacheAt = Date.now(); return effectiveSettings(settingsCache); }
+  return effectiveSettings(Object.assign({}, SETTINGS_DEFAULTS, {
     reward_per_ad: 0.06, hourly_limit: 50, daily_limit: 200, min_withdraw: 100,
     referral_percent: 5, referral_verify_ads: 100,
     vpn_block: false, bd_allowed: false,
@@ -445,7 +481,7 @@ async function getSettings() {
     offerwall_enabled: false, offerwall_project_id: '', offerwall_max_reward: 5.00,
     offerwall_user_share_percent: 100, offerwall_unit_verified: true, offerwall_manual_approval: false,
     levels_enabled: true, banner_enabled: false, banner_code: ''
-  });
+  }));
 }
 async function getOrCreateUser(telegramId, extra, req) {
   let { data } = await supabase.from('users').select('*').eq('telegram_id', telegramId).single();
@@ -752,7 +788,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','earn_notice','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus','maintenance_mode','maintenance_message'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','earn_notice','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus','maintenance_mode','maintenance_message','work_window_open','work_hours'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   res.setHeader('Cache-Control', 'public, max-age=30');
@@ -1215,7 +1251,7 @@ async function gigapubPostbackHandler(req, res) {
   const dbRewardId = 'bot' + GIGAPUB_BOT_ID + ':' + rewardId;
   // BD gate uses the STORED user country only (req IP is Gigapub's).
   const bdBlocked = !settings.bd_allowed && user.country === 'BD';
-  const manual = !settings.offerwall_enabled || settings.offerwall_manual_approval !== false ||
+  const manual = !!settings.maintenance_mode || !settings.offerwall_enabled || settings.offerwall_manual_approval !== false ||
     !settings.offerwall_unit_verified || !!user.banned || bdBlocked;
   const existing = await supabase.from('offerwall_rewards')
     .select('id, status, amount').eq('reward_id', dbRewardId).single();
@@ -1717,24 +1753,24 @@ app.get('/admin/settings', async (req, res) => {
 app.post('/admin/settings', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
-  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'earn_notice', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus', 'maintenance_mode', 'maintenance_message'];
+  const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'earn_notice', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus', 'maintenance_mode', 'maintenance_message', 'work_override_until'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
   patch.updated_at = new Date().toISOString();
   let upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
   if (upd.error && /column|schema cache/i.test(upd.error.message || '')) {
     // New amount columns not migrated yet — save the rest, report the gap.
-    const newFields = ['maintenance_mode', 'maintenance_message', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval'];
+    const newFields = ['maintenance_mode', 'maintenance_message', 'work_override_until', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval'];
     const skipped = newFields.filter(k => patch[k] !== undefined);
     for (const k of newFields) delete patch[k];
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
     if (upd.error) return res.status(500).json({ error: upd.error.message });
     pubInvalidate();
-    return res.json(Object.assign({}, SETTINGS_DEFAULTS, upd.data, { _migration_needed: skipped }));
+    return res.json(Object.assign({}, effectiveSettings(Object.assign({}, SETTINGS_DEFAULTS, upd.data)), { _migration_needed: skipped }));
   }
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   pubInvalidate();
-  return res.json(Object.assign({}, SETTINGS_DEFAULTS, upd.data));
+  return res.json(effectiveSettings(Object.assign({}, SETTINGS_DEFAULTS, upd.data)));
 });
 
 
@@ -1815,3 +1851,6 @@ module.exports.adminAuth = adminAuth;
 module.exports.isMemberStatus = isMemberStatus;
 module.exports.levelFor = levelFor;
 module.exports.gigapubPostbackHash = gigapubPostbackHash;
+module.exports.workWindowOpen = workWindowOpen;
+module.exports.effectiveSettings = effectiveSettings;
+module.exports.dhakaHourNow = dhakaHourNow;
