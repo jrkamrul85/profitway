@@ -335,8 +335,12 @@ function verifyAdToken(token, telegramId) {
 // admin out when a wrong account was picked. Instead: the server sends
 // a 6-digit code ONLY to ADMIN_ID's Telegram chat via the bot; entering
 // it here proves admin identity. Code: 5 min expiry, max 5 attempts,
-// stored hashed, one active code, request rate-limited.
-let adminLoginCode = null; // { hash, exp, attempts, lastRequest }
+// stored hashed, request rate-limited. The last few codes stay valid
+// until expiry (fix 2026-12-28): a single active code meant any
+// overlapping/retried request silently invalidated the code the admin
+// was about to enter, so fresh codes were rejected as "ভুল কোড".
+let adminLoginCodes = []; // [{ hash, exp, attempts, lastRequest }]
+let adminLoginLastRequest = 0;
 function adminSessionSecret() { return crypto.createHash('sha256').update('pw-admin-session:' + BOT_TOKEN).digest(); }
 function makeAdminSession() {
   const payload = Buffer.from(JSON.stringify({ sub: String(ADMIN_ID), exp: Math.floor(Date.now()/1000) + 7*24*3600 })).toString('base64url');
@@ -368,9 +372,11 @@ function adminAuth(req) {
 app.post('/admin/login/request', async (req, res) => {
   if (!BOT_TOKEN || !ADMIN_ID) return res.status(500).json({ error: 'server not configured' });
   const now = Date.now();
-  if (adminLoginCode && now - adminLoginCode.lastRequest < 30000) return res.status(429).json({ error: 'একটু অপেক্ষা করুন' });
+  if (now - adminLoginLastRequest < 30000) return res.status(429).json({ error: 'একটু অপেক্ষা করুন' });
   const code = String(crypto.randomInt(100000, 1000000));
-  adminLoginCode = { hash: crypto.createHash('sha256').update(code + ':' + BOT_TOKEN).digest('hex'), exp: now + 5*60*1000, attempts: 0, lastRequest: now };
+  adminLoginLastRequest = now;
+  adminLoginCodes = adminLoginCodes.filter(c => c.exp > now).slice(-2);
+  adminLoginCodes.push({ hash: crypto.createHash('sha256').update(code + ':' + BOT_TOKEN).digest('hex'), exp: now + 5*60*1000, attempts: 0, lastRequest: now });
   try {
     const r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -383,13 +389,18 @@ app.post('/admin/login/request', async (req, res) => {
 });
 app.post('/admin/login/verify', (req, res) => {
   const code = String((req.body && req.body.code) || '').trim();
-  if (!adminLoginCode || Date.now() > adminLoginCode.exp) return res.status(401).json({ error: 'কোডের মেয়াদ শেষ — নতুন কোড নিন' });
-  if (adminLoginCode.attempts >= 5) { adminLoginCode = null; return res.status(429).json({ error: 'বেশি চেষ্টা হয়েছে — নতুন কোড নিন' }); }
-  adminLoginCode.attempts++;
+  const now = Date.now();
+  adminLoginCodes = adminLoginCodes.filter(c => c.exp > now);
+  if (!adminLoginCodes.length) return res.status(401).json({ error: 'কোডের মেয়াদ শেষ — নতুন কোড নিন' });
   const hash = crypto.createHash('sha256').update(code + ':' + BOT_TOKEN).digest('hex');
-  const a = Buffer.from(hash), b = Buffer.from(adminLoginCode.hash);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'ভুল কোড' });
-  adminLoginCode = null;
+  const a = Buffer.from(hash);
+  const match = adminLoginCodes.find(c => { const b = Buffer.from(c.hash); return a.length === b.length && crypto.timingSafeEqual(a, b); });
+  if (!match) {
+    for (const c of adminLoginCodes) c.attempts++;
+    adminLoginCodes = adminLoginCodes.filter(c => c.attempts < 5);
+    return res.status(401).json({ error: 'ভুল কোড' });
+  }
+  adminLoginCodes = []; // one successful login consumes every active code
   res.json({ ok: true, session: makeAdminSession() });
 });
 // ---- Telegram Bot API: getChatMember ----
@@ -555,7 +566,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'audit-fix-2026-12-28-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-code-fix-2026-12-28-2', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
