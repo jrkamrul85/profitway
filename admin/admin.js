@@ -233,9 +233,16 @@
           return Promise.reject(new Error('admin only'));
         });
       }
-      return r.json();
+      // Any non-2xx is a failure: reject with the server's own error
+      // text so callers can show it instead of a false success.
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || j.message || ('সার্ভার error ' + r.status));
+        if (j && j.error) throw new Error(j.error);
+        return j;
+      });
     });
   }
+  function errText(e) { return (e && e.message) ? e.message : 'সার্ভারে পৌঁছানো যায়নি'; }
   function setSectionsVisible(v) {
     document.querySelectorAll('main section').forEach(function (s) { s.style.display = v ? '' : 'none'; });
   }
@@ -337,8 +344,8 @@
             var ci = countryInfo(c);
             return '<div class="row-item"><div class="row-ic">' + ci.flag + '</div>' +
               '<div class="row-body"><div class="row-title">' + esc(ci.name) + (ci.code ? ' <span class="muted">· ' + ci.code + '</span>' : '') + '</div>' +
-              '<div class="row-sub">' + d.by_country[c].users + ' জন ইউজার</div></div>' +
-              '<div class="row-amt">' + d.by_country[c].ads + ' অ্যাড</div></div>';
+              '<div class="row-sub">' + (Number(d.by_country[c].users) || 0) + ' জন ইউজার</div></div>' +
+              '<div class="row-amt">' + (Number(d.by_country[c].ads) || 0) + ' অ্যাড</div></div>';
           }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
       }
       setSkeleton(false);
@@ -359,9 +366,9 @@
       set('refStatTotal',d.total); set('refStatVerified',d.verified); set('refStatPending',d.pending);
       set('refStatEarned','৳'+Number(d.commission||0).toFixed(2));
       set('refStatMile',(d.milestone_claims||0)+' · ৳'+Number(d.milestone_paid||0).toFixed(2));
-      var nm=function(n,u,id){return esc(n||'—')+(u?' <span style="color:var(--muted)">@'+esc(u)+'</span>':'')+'<div style="color:var(--muted);font-size:11.5px">ID '+id+'</div>';};
+      var nm=function(n,u,id){return esc(n||'—')+(u?' <span style="color:var(--muted)">@'+esc(u)+'</span>':'')+'<div style="color:var(--muted);font-size:11.5px">ID '+esc(id)+'</div>';};
       if(d.top&&d.top.length) document.getElementById('refTopTable').innerHTML='<div class="ref-wrap"><table class="ref-table"><tr><th>#</th><th>রেফারার</th><th>মোট</th><th>ভেরিফায়েড</th><th>কমিশন</th><th>মোট আয়</th></tr>'+
-        d.top.map(function(t,i){return '<tr><td>'+(i+1)+'</td><td>'+nm(t.name,t.username,t.telegram_id)+'</td><td>'+t.total+'</td><td><span class="badge-ok">'+t.verified+'</span></td><td>৳'+Number(t.commission).toFixed(2)+'</td><td>৳'+Number(t.earned).toFixed(2)+'</td></tr>';}).join('')+'</table></div>';
+        d.top.map(function(t,i){return '<tr><td>'+(i+1)+'</td><td>'+nm(t.name,t.username,t.telegram_id)+'</td><td>'+(Number(t.total)||0)+'</td><td><span class="badge-ok">'+(Number(t.verified)||0)+'</span></td><td>৳'+Number(t.commission).toFixed(2)+'</td><td>৳'+Number(t.earned).toFixed(2)+'</td></tr>';}).join('')+'</table></div>';
       if(d.recent&&d.recent.length) document.getElementById('refRecentTable').innerHTML='<div class="ref-wrap"><table class="ref-table"><tr><th>রেফারার</th><th>রেফার করা ইউজার</th><th>স্ট্যাটাস</th><th>কমিশন</th><th>তারিখ</th></tr>'+
         d.recent.map(function(r){return '<tr><td>'+esc(r.referrer_name||r.referrer_id)+'</td><td>'+esc(r.referred_name||r.referred_id)+'</td><td>'+(r.verified?'<span class="badge-ok">✅ ভেরিফায়েড</span>':'<span class="badge-wait">⏳ বাকি</span>')+'</td><td>৳'+Number(r.commission_earned||0).toFixed(2)+'</td><td>'+fmtBnDate(r.created_at)+'</td></tr>';}).join('')+'</table></div>';
     }).catch(function(){});
@@ -408,6 +415,23 @@
         : '🟢 এখন কাজ চালু আছে।'; }
       set('sCheckinRewards', s.checkin_rewards); set('sWdFee', s.withdraw_fee_percent);
       set('sWdPresets', s.withdraw_presets); set('sSupport', s.support_username); set('sChannel', s.channel_username); updateChannelLink();
+      // Baseline = exactly what the server sent. Save sends only fields
+      // changed from this snapshot, so an untouched (or not-yet-loaded)
+      // form can never overwrite live values with HTML defaults.
+      settingsBaseline = settingsRaw();
+      // Support must be @Software_Service_Support. If the server still
+      // holds the bot username (or nothing), show the correct one and
+      // say plainly that the next Save will apply it — never silent.
+      var sup = document.getElementById('sSupport');
+      var supHint = document.getElementById('sSupportHint');
+      if (sup && (!s.support_username || String(s.support_username).replace(/^@/, '').toLowerCase() === 'profitwaybd_bot')) {
+        sup.value = '@Software_Service_Support';
+        if (supHint) supHint.textContent = '⚠️ সার্ভারে এখন সাপোর্ট: ' + (s.support_username || '(খালি)') + ' — সঠিকটা @Software_Service_Support বসানো হয়েছে, সেভ চাপলেই সার্ভারে আপডেট হবে।';
+      } else if (supHint) supHint.textContent = 'ইউজাররা এই ইউজারনেমেই সাপোর্টে মেসেজ দেবে।';
+      var mState = document.getElementById('sMissionsState');
+      if (mState) mState.textContent = s.missions_enabled
+        ? '🟢 সার্ভারে এখন মিশন ON — ইউজার বোনাস পাচ্ছে।'
+        : '🔴 সার্ভারে এখন মিশন OFF — ইউজার বোনাস পাবে না। অ্যাপ/বটে মিশনের প্রচার থাকলে হয় ON করুন, নয়তো প্রচার বন্ধ করুন।';
     }).catch(function () {});
   }
 
@@ -415,7 +439,7 @@
     if (!live.authed) { toast('🔐 আগে লগইন করুন', false); return; }
     adminFetch('/admin/settings', { method: 'POST', body: JSON.stringify({ maintenance_mode: false }) })
       .then(function () { toast('✅ কাজ চালু করা হয়েছে'); loadLiveSettings(); })
-      .catch(function () { toast('❌ চালু করা যায়নি', false); });
+      .catch(function (e) { toast('❌ চালু করা যায়নি — ' + errText(e), false); });
   };
   window.updateChannelLink = function () {
     var inp = document.getElementById('sChannel');
@@ -450,13 +474,13 @@
     body.innerHTML = rows.slice(0, usersShown).map(function (u) {
       var initial = (u.name || '?').charAt(0).toUpperCase();
       return '<div class="row-item users-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
-        '<div class="row-body c-name"><div class="row-title" style="cursor:pointer" onclick="showUserDetail(' + u.telegram_id + ')">' + esc(u.name || 'User') + ' <span class="muted">@' + esc(u.username || '') + '</span></div>' +
-        '<div class="row-sub">ID ' + u.telegram_id + '</div></div>' +
+        '<div class="row-body c-name"><div class="row-title" style="cursor:pointer" onclick="showUserDetail(' + (Number(u.telegram_id) || 0) + ')">' + esc(u.name || 'User') + ' <span class="muted">@' + esc(u.username || '') + '</span></div>' +
+        '<div class="row-sub">ID ' + esc(u.telegram_id) + '</div></div>' +
         '<div class="c-country" title="' + countryLabel(u.country) + '">' + countryLabel(u.country) + '</div>' +
-        '<div class="c-ads">' + u.total_ads + ' অ্যাড</div>' +
+        '<div class="c-ads">' + (Number(u.total_ads) || 0) + ' অ্যাড</div>' +
         '<div class="row-amt c-amt">৳' + Number(u.balance || 0).toFixed(2) + '</div>' +
         '<span class="pill c-status ' + (u.banned ? 'banned' : 'active') + '">' + (u.banned ? '🚫 Banned' : '✅ Active') + '</span>' +
-        '<div class="row-actions c-actions"><button class="btn sm ghost" title="এই ইউজারের হিস্টোরি দেখুন" onclick="showUserHistory(' + u.telegram_id + ')">📜 হিস্টোরি</button> <button class="btn sm ' + (u.banned ? 'ok' : 'danger') + '" onclick="toggleBan(' + u.telegram_id + ')">' + (u.banned ? 'Unban' : 'Ban') + '</button> <button class="btn sm ghost" title="ব্যালেন্স যোগ/বিয়োগ" onclick="adjustBalance(' + u.telegram_id + ')">💰 ব্যালেন্স</button></div></div>';
+        '<div class="row-actions c-actions"><button class="btn sm ghost" title="এই ইউজারের হিস্টোরি দেখুন" onclick="showUserHistory(' + (Number(u.telegram_id) || 0) + ')">📜 হিস্টোরি</button> <button class="btn sm ' + (u.banned ? 'ok' : 'danger') + '" onclick="toggleBan(' + (Number(u.telegram_id) || 0) + ')">' + (u.banned ? 'Unban' : 'Ban') + '</button> <button class="btn sm ghost" title="ব্যালেন্স যোগ/বিয়োগ" onclick="adjustBalance(' + (Number(u.telegram_id) || 0) + ')">💰 ব্যালেন্স</button></div></div>';
     }).join('') || '<div class="empty"><div class="big">🔍</div><b>No users found.</b>অন্য কিছু লিখে খুঁজে দেখুন।</div>';
     if (rows.length > usersShown) body.innerHTML += '<button type="button" class="btn ghost" style="width:100%;margin-top:10px" onclick="moreUsers()">আরো দেখুন (' + (rows.length - usersShown) + ' জন বাকি)</button>';
   };
@@ -465,7 +489,7 @@
       var cur = (live.users || []).find(function (x) { return x.telegram_id === id; });
       var next = !(cur && cur.banned);
       adminFetch('/admin/users/' + id + '/ban', { method: 'POST', body: JSON.stringify({ banned: next }) })
-        .then(function () { loadLiveUsers(); }).catch(function () {});
+        .then(function () { loadLiveUsers(); }).catch(function (e) { toast('❌ Ban/Unban হয়নি — ' + errText(e), false); });
       return;
     }
     var u = demoUsers.find(function (x) { return x.telegram_id === id; });
@@ -475,7 +499,7 @@
     if (!live.authed) { toast('🔐 লগইন করুন — শুধু অ্যাডমিন ব্যালেন্স বদলাতে পারবে।', false); return; }
     var u = (live.users || []).find(function (x) { return x.telegram_id === id; });
     openModal('💰 ব্যালেন্স যোগ / বিয়োগ',
-      '<p class="muted">ইউজার: <b>' + esc(u ? (u.name || 'User') : 'User') + '</b> (ID ' + id + ') · বর্তমান ব্যালেন্স <b>৳' + Number(u ? u.balance : 0).toFixed(2) + '</b></p>' +
+      '<p class="muted">ইউজার: <b>' + esc(u ? (u.name || 'User') : 'User') + '</b> (ID ' + esc(id) + ') · বর্তমান ব্যালেন্স <b>৳' + Number(u ? u.balance : 0).toFixed(2) + '</b></p>' +
       '<label>পরিমাণ (৳) — যোগ করতে পজিটিভ, বিয়োগ করতে নেগেটিভ</label>' +
       '<input id="balAmount" type="number" step="0.01" placeholder="যেমন: 100 বা -100">' +
       '<div style="display:flex;gap:8px;margin-top:10px">' +
@@ -487,7 +511,7 @@
         if (!isFinite(amount) || amount === 0) { toast('সঠিক পরিমাণ দিন (যেমন 100 বা -100)।', false); return; }
         adminFetch('/admin/users/' + id + '/balance', { method: 'POST', body: JSON.stringify({ amount: amount }) })
           .then(function (d) { closeModal(); loadLiveUsers(); toast('✅ নতুন ব্যালেন্স: ৳' + Number(d.balance).toFixed(2)); })
-          .catch(function () { toast('❌ ব্যালেন্স বদলানো যায়নি।', false); });
+          .catch(function (e) { toast('❌ ব্যালেন্স বদলানো যায়নি — ' + errText(e), false); });
       });
   };
   window.showUserDetail = function (id) {
@@ -495,10 +519,10 @@
     if (!u) return;
     openModal('👤 ' + (u.name || 'User'),
       '<div class="detail-grid">' +
-      '<div><small>Telegram ID</small><b>' + u.telegram_id + '</b></div>' +
+      '<div><small>Telegram ID</small><b>' + esc(u.telegram_id) + '</b></div>' +
       '<div><small>ইউজারনেম</small><b>' + esc(u.username ? '@' + u.username : '—') + '</b></div>' +
       '<div><small>ব্যালেন্স</small><b>৳' + Number(u.balance || 0).toFixed(2) + '</b></div>' +
-      '<div><small>মোট অ্যাড</small><b>' + (u.total_ads || 0) + '</b></div>' +
+      '<div><small>মোট অ্যাড</small><b>' + (Number(u.total_ads) || 0) + '</b></div>' +
       '<div><small>দেশ</small><b>' + countryLabel(u.country) + '</b></div>' +
       '<div><small>স্ট্যাটাস</small><b>' + (u.banned ? '🚫 Banned' : '✅ Active') + '</b></div>' +
       '<div><small>জয়েন</small><b>' + esc(fmtBnDate(u.created_at)) + '</b></div>' +
@@ -521,7 +545,7 @@
     }
     body.innerHTML = rows.map(function (w) {
       var actions = w.status === 'pending'
-        ? '<div class="row-actions c-actions"><button class="btn sm ok" onclick="decideWd(' + w.id + ',\'approved\')">✓ Approve</button> <button class="btn sm danger" onclick="decideWd(' + w.id + ',\'rejected\')">✕ Reject</button></div>'
+        ? '<div class="row-actions c-actions"><button class="btn sm ok" onclick="decideWd(' + (Number(w.id) || 0) + ',\'approved\')">✓ Approve</button> <button class="btn sm danger" onclick="decideWd(' + (Number(w.id) || 0) + ',\'rejected\')">✕ Reject</button></div>'
         : '<div class="row-actions c-actions"></div>';
       var isPaid = w.status === 'approved' || w.status === 'paid';
       var pillCls = w.status === 'pending' ? 'pending' : isPaid ? 'approved' : 'rejected';
@@ -534,15 +558,20 @@
       var dtTxt = fmtBnDT(dt);
       return '<div class="row-item wd-grid"><div class="row-ic c-avatar ' + methodClass(w.method) + '">' + esc(methodLabel(w.method).charAt(0)) + '</div>' +
         '<div class="row-body c-name"><div class="row-title">👤 ' + esc(dispName) + '</div>' +
-        '<div class="row-sub">' + (wdName && w.user_name && wdName !== w.user_name ? esc(w.user_name) + ' · ' : '') + 'ID ' + w.telegram_id + ' · #' + w.id + '</div></div>' +
+        '<div class="row-sub">' + (wdName && w.user_name && wdName !== w.user_name ? esc(w.user_name) + ' · ' : '') + 'ID ' + esc(w.telegram_id) + ' · #' + esc(w.id) + '</div></div>' +
         '<div class="c-username">' + (w.username ? '@' + esc(w.username) : '—') + '</div>' +
         '<div class="c-date">🕐 ' + esc(dtTxt) + '</div>' +
-        '<div class="c-account"><span class="acct-method">' + methodLabel(w.method) + '</span> <span class="acct-num">' + esc(w.account) + '</span> ' +
-        '<button type="button" class="copy-btn" title="নম্বর কপি করুন" onclick="copyAcct(\'' + esc(String(w.account || '')).replace(/'/g, "\\'") + '\')">📋 কপি</button></div>' +
-        '<div class="row-amt c-amt">৳' + w.amount + '</div>' +
+        '<div class="c-account"><span class="acct-method">' + esc(methodLabel(w.method)) + '</span> <span class="acct-num">' + esc(w.account) + '</span> ' +
+        '<button type="button" class="copy-btn" title="নম্বর কপি করুন" onclick="copyWdAcct(' + (Number(w.id) || 0) + ')">📋 কপি</button></div>' +
+        '<div class="row-amt c-amt">৳' + Number(w.amount || 0).toFixed(2) + '</div>' +
         '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
     }).join('') || '<div class="empty"><div class="big">💸</div><b>No withdrawal requests.</b>এই ফিল্টারে কোনো উইথড্র রিকোয়েস্ট নেই।</div>';
   }
+  window.copyWdAcct = function (id) {
+    var w = wdSrc().find(function (x) { return Number(x.id) === Number(id); });
+    if (!w) { toast('❌ নম্বর পাওয়া যায়নি — রিফ্রেশ করুন।', false); return; }
+    copyAcct(String(w.account || ''));
+  };
   window.copyAcct = function (num) {
     function done() { toast('✅ নম্বর কপি হয়েছে: ' + num); }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -559,7 +588,8 @@
   window.decideWd = function (id, decision) {
     if (live.authed) {
       adminFetch('/admin/withdrawals/' + id + '/decide', { method: 'POST', body: JSON.stringify({ decision: decision }) })
-        .then(function () { loadLiveWithdrawals(); loadLiveHistory(); }).catch(function () {});
+        .then(function () { toast(decision === 'approved' ? '✅ উইথড্র Approve হয়েছে' : '✕ উইথড্র Reject হয়েছে'); loadLiveWithdrawals(); loadLiveHistory(); })
+        .catch(function (e) { toast('❌ সিদ্ধান্ত সেভ হয়নি — ' + errText(e), false); });
       return;
     }
     var w = demoWithdrawals.find(function (x) { return x.id === id; });
@@ -600,11 +630,11 @@
       var pillCls = r.status === 'pending' ? 'pending' : r.status === 'credited' ? 'approved' : 'rejected';
       var pillTxt = r.status === 'pending' ? '⏳ Pending' : r.status === 'credited' ? '✅ Approved' : '✕ Rejected';
       var actions = r.status === 'pending'
-        ? '<div class="row-actions c-actions"><button class="btn sm ok" onclick="decideOw(' + r.id + ',\'approve\')">✓ Approve</button> <button class="btn sm danger" onclick="decideOw(' + r.id + ',\'reject\')">✕ Reject</button></div>'
+        ? '<div class="row-actions c-actions"><button class="btn sm ok" onclick="decideOw(' + (Number(r.id) || 0) + ',\'approve\')">✓ Approve</button> <button class="btn sm danger" onclick="decideOw(' + (Number(r.id) || 0) + ',\'reject\')">✕ Reject</button></div>'
         : '<div class="row-actions c-actions"></div>';
       return '<div class="row-item ow-grid"><div class="row-ic c-avatar">' + esc(initial) + '</div>' +
         '<div class="row-body c-name"><div class="row-title">' + esc(r.name || 'User') + ' <span class="muted">@' + esc(r.username || '') + '</span></div>' +
-        '<div class="row-sub">' + esc(r.description || 'OfferWall task') + ' · ID ' + r.telegram_id + ' · 🕐 ' + esc(fmtBnDT(r.created_at)) + '</div></div>' +
+        '<div class="row-sub">' + esc(r.description || 'OfferWall task') + ' · ID ' + esc(r.telegram_id) + ' · 🕐 ' + esc(fmtBnDT(r.created_at)) + '</div></div>' +
         '<div class="row-amt c-amt">৳' + Number(r.amount || 0).toFixed(2) + '</div>' +
         '<span class="pill c-status ' + pillCls + '">' + pillTxt + '</span>' + actions + '</div>';
     }).join('') || '<div class="empty"><div class="big">🎁</div><b>কোনো OfferWall কাজ নেই।</b>ইউজার কাজ শেষ করলেই এখানে আসবে।</div>';
@@ -618,11 +648,10 @@
       label, function () {
         closeModal();
         adminFetch('/admin/offerwall/' + id + '/' + decision, { method: 'POST', body: '{}' })
-          .then(function (d) {
-            if (d && d.error) { toast('❌ ' + d.error, false); return; }
+          .then(function () {
             toast(decision === 'approve' ? '✅ Approve হয়েছে — টাকা ব্যালেন্সে গেছে' : '✕ Reject হয়েছে');
             loadLiveOfferwall(); loadLiveUsers(); loadLiveHistory();
-          }).catch(function () { toast('❌ সার্ভারে পৌঁছানো যায়নি', false); });
+          }).catch(function (e) { toast('❌ হয়নি — ' + errText(e), false); });
       });
   };
   // ---------- History (all transactions) ----------
@@ -656,7 +685,7 @@
     var bar = document.getElementById('histUserBar');
     if (bar) {
       bar.style.display = 'block';
-      bar.innerHTML = '<b>👤 ' + esc(u ? u.name : 'User') + ' (ID ' + id + ') এর হিস্টোরি</b> — শুধু এই ইউজারের লেনদেন দেখানো হচ্ছে। ' +
+      bar.innerHTML = '<b>👤 ' + esc(u ? u.name : 'User') + ' (ID ' + esc(id) + ') এর হিস্টোরি</b> — শুধু এই ইউজারের লেনদেন দেখানো হচ্ছে। ' +
         '<button class="btn sm ghost" style="margin-left:8px" onclick="clearHistUser()">✕ সব ইউজার দেখুন</button>';
     }
     showTab('history');
@@ -700,9 +729,9 @@
       return '<div class="row-item hist-grid"><div class="row-ic">' + histIcon(h.type) + '</div>' +
         '<div class="row-body c-date"><div class="row-title">📅 ' + esc(fmtBnDate(h.date)) + '</div><div class="row-sub">🕐 ' + esc(fmtBnTime(h.date)) + '</div></div>' +
         '<div class="row-body c-name"><div class="row-title">' + esc(h.name || nameOf(h.telegram_id) || 'User') + '</div>' +
-        '<div class="row-sub">ID ' + h.telegram_id + ' · ' + countryLabel(h.country) + (h.country && h.country_source === 'user_fallback' ? ' <span title="ইভেন্টের সময়ের দেশ রেকর্ড ছিল না — ইউজারের সংরক্ষিত দেশ দেখানো হচ্ছে">(আনুমানিক)</span>' : '') + '</div></div>' +
+        '<div class="row-sub">ID ' + esc(h.telegram_id) + ' · ' + countryLabel(h.country) + (h.country && h.country_source === 'user_fallback' ? ' <span title="ইভেন্টের সময়ের দেশ রেকর্ড ছিল না — ইউজারের সংরক্ষিত দেশ দেখানো হচ্ছে">(আনুমানিক)</span>' : '') + '</div></div>' +
         '<div class="c-type"><div class="row-title" style="font-size:13.5px">' + esc(h.label) + '</div>' +
-        '<div class="row-sub">' + histTypeLabel(h.type) + '</div></div>' +
+        '<div class="row-sub">' + esc(histTypeLabel(h.type)) + '</div></div>' +
         '<div class="row-amt c-amt ' + cls + '">' + sign + '৳' + Math.abs(h.amount).toFixed(2) + '</div>' +
         '<span class="c-status">' + histStatusPill(h) + '</span></div>';
     }).join('') || '<div class="empty"><div class="big">📜</div><b>No history found.</b>এই ফিল্টারে কোনো লেনদেন নেই।</div>';
@@ -720,72 +749,125 @@
         '<div class="row-body"><div class="row-title">' + esc(t.title) + (t.active === false ? ' <span class="pill c-status banned">⏸ বন্ধ</span>' : '') + '</div>' +
         '<div class="row-sub">' + kind + (t.kind === 'web_visit' ? ' · ⏱ ' + (Number(t.visit_seconds) || 60) + ' সেকেন্ড' : '') + (t.url ? ' · ' + esc(t.url) : '') + (t.channel_username ? ' · ' + esc(t.channel_username) : '') + '</div></div>' +
         '<div class="row-amt">৳' + Number(t.reward || 0).toFixed(2) + '</div>' +
-        (t.id ? '<button type="button" class="chip" onclick="editTask(' + t.id + ')">✏️ এডিট</button> ' + (t.active === false
-          ? '<button type="button" class="chip" onclick="reactivateTask(' + t.id + ')">▶️ চালু করুন</button>'
-          : '<button type="button" class="chip" onclick="deleteTask(' + t.id + ')">⏸ বন্ধ করুন</button>') : '') + '</div>';
+        (t.id ? '<button type="button" class="chip" onclick="editTask(' + (Number(t.id) || 0) + ')">✏️ এডিট</button> ' + (t.active === false
+          ? '<button type="button" class="chip" onclick="reactivateTask(' + (Number(t.id) || 0) + ')">▶️ চালু করুন</button>'
+          : '<button type="button" class="chip" onclick="deleteTask(' + (Number(t.id) || 0) + ')">⏸ বন্ধ করুন</button>') : '') + '</div>';
     }).join('') || '<div class="empty"><div class="big">📋</div><b>No tasks yet.</b>উপরে থেকে প্রথম টাস্ক যোগ করুন।</div>';
+  }
+  // Settings field map: elementId -> [serverKey, type, Bangla label, min, max]
+  // type: bool | int | num | text | csv (comma numbers) | user (@username)
+  var SETTINGS_FIELDS = {
+    sReward: ['reward_per_ad', 'num', 'প্রতি অ্যাডে রিওয়ার্ড', 0, 100],
+    sHour: ['hourly_limit', 'int', 'ঘণ্টায় সর্বোচ্চ অ্যাড', 0, 100000],
+    sDay: ['daily_limit', 'int', 'দিনে সর্বোচ্চ অ্যাড', 0, 100000],
+    sMinWd: ['min_withdraw', 'num', 'সর্বনিম্ন উইথড্র', 0, 1000000],
+    sRefPct: ['referral_percent', 'num', 'রেফারেল কমিশন %', 0, 100],
+    sRefAds: ['referral_verify_ads', 'int', 'রেফারেল যাচাই — সর্বনিম্ন অ্যাড', 0, 1000000],
+    sRefMileOn: ['ref_milestone_enabled', 'bool', 'মাইলস্টোন চ্যালেঞ্জ'],
+    sRefT1C: ['ref_tier1_count', 'int', 'ধাপ ১ ভেরিফায়েড রেফার', 0, 1000000],
+    sRefT1B: ['ref_tier1_bonus', 'num', 'ধাপ ১ বোনাস', 0, 1000000],
+    sRefT2C: ['ref_tier2_count', 'int', 'ধাপ ২ ভেরিফায়েড রেফার', 0, 1000000],
+    sRefT2B: ['ref_tier2_bonus', 'num', 'ধাপ ২ বোনাস', 0, 1000000],
+    sRefT3C: ['ref_tier3_count', 'int', 'ধাপ ৩ ভেরিফায়েড রেফার', 0, 1000000],
+    sRefT3B: ['ref_tier3_bonus', 'num', 'ধাপ ৩ বোনাস', 0, 1000000],
+    sCooldown: ['ad_cooldown_seconds', 'int', 'অ্যাডের মাঝে বিরতি (সেকেন্ড)', 0, 86400],
+    sGigapub: ['gigapub_enabled', 'bool', 'Gigapub চালু'],
+    sBanner: ['banner_enabled', 'bool', 'ব্যানার অ্যাড চালু'],
+    sBannerCode: ['banner_code', 'text', 'ব্যানার অ্যাড কোড'],
+    sEarnNotice: ['earn_notice', 'text', 'আর্ন পেজের নোটিশ'],
+    sVpn: ['vpn_block', 'bool', 'VPN ব্লক'],
+    sBdAllowed: ['bd_allowed', 'bool', 'বাংলাদেশ থেকে ব্যবহার'],
+    sMissions: ['missions_enabled', 'bool', 'মিশন চালু'],
+    sM10: ['mission_bonus_10', 'num', 'বোনাস — ১০ অ্যাড', 0, 100000],
+    sM50: ['mission_bonus_50', 'num', 'বোনাস — ৫০ অ্যাড', 0, 100000],
+    sM100: ['mission_bonus_100', 'num', 'বোনাস — ১০০ অ্যাড', 0, 100000],
+    sLb: ['leaderboard_enabled', 'bool', 'লিডারবোর্ড চালু'],
+    sLbPrize: ['leaderboard_prize_enabled', 'bool', 'লিডারবোর্ড ক্যাশ পুরস্কার'],
+    sLbPrizeAmt: ['leaderboard_prize_amount', 'num', 'লিডারবোর্ড পুরস্কারের পরিমাণ', 0, 1000000],
+    sOw: ['offerwall_enabled', 'bool', 'OfferWall চালু'],
+    sOwPid: ['offerwall_project_id', 'text', 'OfferWall Project ID'],
+    sOwMax: ['offerwall_max_reward', 'num', 'OfferWall প্রতি কাজে সর্বোচ্চ রিওয়ার্ড (ক্যাপ)', 0, 100000],
+    sOwShare: ['offerwall_user_share_percent', 'num', 'OfferWall ইউজারের শেয়ার %', 0, 100],
+    sOwUnit: ['offerwall_unit_verified', 'bool', 'OfferWall রিওয়ার্ডের একক যাচাই'],
+    sOwManual: ['offerwall_manual_approval', 'bool', 'OfferWall ম্যানুয়াল অনুমোদন'],
+    sLevels: ['levels_enabled', 'bool', 'লেভেল চালু'],
+    sOneDevice: ['one_device_one_account', 'bool', 'এক ডিভাইস, এক অ্যাকাউন্ট'],
+    sBkash: ['withdraw_bkash', 'bool', 'বিকাশ উইথড্র'],
+    sNagad: ['withdraw_nagad', 'bool', 'নগদ উইথড্র'],
+    sRocket: ['withdraw_rocket', 'bool', 'রকেট উইথড্র'],
+    sRecharge: ['withdraw_recharge', 'bool', 'মোবাইল রিচার্জ উইথড্র'],
+    sBinance: ['withdraw_binance', 'bool', 'Binance উইথড্র'],
+    sCheckinRewards: ['checkin_rewards', 'csv', 'চেক-ইন রিওয়ার্ড (৭ দিন)'],
+    sWdFee: ['withdraw_fee_percent', 'num', 'উইথড্র ফি %', 0, 100],
+    sWdPresets: ['withdraw_presets', 'csv', 'উইথড্র প্রিসেট'],
+    sMaintenanceMsg: ['maintenance_message', 'text', 'Maintenance নোটিশের লেখা'],
+    sSupport: ['support_username', 'user', 'সাপোর্ট ইউজারনেম'],
+    sChannel: ['channel_username', 'user', 'চ্যানেল ইউজারনেম']
+  };
+  // Text fields the admin may deliberately clear to empty.
+  var SETTINGS_CLEARABLE = { banner_code: 1, earn_notice: 1, maintenance_message: 1, offerwall_project_id: 1 };
+  var settingsBaseline = null; // raw form snapshot from last server load
+  function settingsRaw() {
+    var raw = {};
+    Object.keys(SETTINGS_FIELDS).forEach(function (id) {
+      var e = document.getElementById(id);
+      raw[id] = e ? (e.type === 'checkbox' ? !!e.checked : String(e.value)) : null;
+    });
+    return raw;
   }
   window.saveSettings = function (msgId) { msgId = msgId || 'settingsMsg';
     if (!API_BASE) { msg(msgId, 'সার্ভার সংযোগ নেই — সেটিংস সেভ হয়নি।'); return; }
     if (!live.authed) { msg(msgId, '🔐 লগইন করুন — শুধু অ্যাডমিন সেটিংস বদলাতে পারবে।'); return; }
-    var payload = {
-        reward_per_ad: parseFloat(document.getElementById('sReward').value),
-        hourly_limit: parseInt(document.getElementById('sHour').value, 10),
-        daily_limit: parseInt(document.getElementById('sDay').value, 10),
-        min_withdraw: parseFloat(document.getElementById('sMinWd').value),
-        referral_percent: parseFloat(document.getElementById('sRefPct').value),
-        referral_verify_ads: parseInt(document.getElementById('sRefAds').value, 10), ref_milestone_enabled: document.getElementById('sRefMileOn').checked, ref_tier1_count: parseInt(document.getElementById('sRefT1C').value,10), ref_tier1_bonus: parseFloat(document.getElementById('sRefT1B').value), ref_tier2_count: parseInt(document.getElementById('sRefT2C').value,10), ref_tier2_bonus: parseFloat(document.getElementById('sRefT2B').value), ref_tier3_count: parseInt(document.getElementById('sRefT3C').value,10), ref_tier3_bonus: parseFloat(document.getElementById('sRefT3B').value),
-        ad_cooldown_seconds: parseInt(document.getElementById('sCooldown').value, 10),
-        gigapub_enabled: document.getElementById('sGigapub').checked, banner_enabled: document.getElementById('sBanner').checked, banner_code: document.getElementById('sBannerCode').value, earn_notice: document.getElementById('sEarnNotice').value,
-        vpn_block: document.getElementById('sVpn').checked,
-        bd_allowed: document.getElementById('sBdAllowed').checked,
-        missions_enabled: document.getElementById('sMissions').checked,
-        mission_bonus_10: parseFloat(document.getElementById('sM10').value),
-        mission_bonus_50: parseFloat(document.getElementById('sM50').value),
-        mission_bonus_100: parseFloat(document.getElementById('sM100').value),
-        leaderboard_enabled: document.getElementById('sLb').checked,
-        leaderboard_prize_enabled: document.getElementById('sLbPrize').checked,
-        leaderboard_prize_amount: parseFloat(document.getElementById('sLbPrizeAmt').value),
-        offerwall_enabled: document.getElementById('sOw').checked,
-        offerwall_project_id: document.getElementById('sOwPid').value.trim(),
-        offerwall_max_reward: parseFloat(document.getElementById('sOwMax').value),
-        offerwall_user_share_percent: parseFloat(document.getElementById('sOwShare').value),
-        offerwall_unit_verified: document.getElementById('sOwUnit').checked,
-        offerwall_manual_approval: document.getElementById('sOwManual').checked,
-        levels_enabled: document.getElementById('sLevels').checked,
-        one_device_one_account: document.getElementById('sOneDevice').checked,
-        withdraw_bkash: document.getElementById('sBkash').checked,
-        withdraw_nagad: document.getElementById('sNagad').checked,
-        withdraw_rocket: document.getElementById('sRocket').checked,
-        withdraw_recharge: document.getElementById('sRecharge').checked,
-        withdraw_binance: document.getElementById('sBinance').checked,
-        checkin_rewards: document.getElementById('sCheckinRewards').value.trim(),
-        withdraw_fee_percent: parseFloat(document.getElementById('sWdFee').value) || 0,
-        withdraw_presets: document.getElementById('sWdPresets').value.trim(),
-        maintenance_message: document.getElementById('sMaintenanceMsg').value.trim(),
-        support_username: document.getElementById('sSupport').value.trim(),
-        channel_username: document.getElementById('sChannel').value.trim()
-    };
-    // Send maintenance_mode only when toggled, or to explicitly
-    // re-open when window-closed but manual OFF — otherwise saving
-    // other settings at night would silently open/close work.
-    var _maintChecked = document.getElementById('sMaintenance').checked;
-    if (_maintChecked !== window._pwMaintManual) payload.maintenance_mode = _maintChecked;
-    // Never overwrite a saved value with NaN/empty if the form had not
-    // finished loading when Save was tapped.
-    Object.keys(payload).forEach(function (k) {
-      var v = payload[k];
-      if (typeof v === 'number' && !isFinite(v)) delete payload[k];
-      if (typeof v === 'string' && v === '' && k !== 'offerwall_project_id') delete payload[k];
+    if (!settingsBaseline) { msg(msgId, '⏳ সার্ভার থেকে সেটিংস এখনো লোড হয়নি — একটু অপেক্ষা করে আবার সেভ করুন (লোড না হলে সেভ করলে লাইভ মান নষ্ট হতে পারে)।'); loadLiveSettings(); return; }
+    var raw = settingsRaw();
+    var payload = {}, changedLabels = [], firstBad = null;
+    Object.keys(SETTINGS_FIELDS).forEach(function (id) {
+      if (raw[id] === settingsBaseline[id]) return; // untouched: never send
+      var f = SETTINGS_FIELDS[id], key = f[0], type = f[1], label = f[2];
+      var bad = function (why) { if (!firstBad) firstBad = { id: id, text: '❌ ' + label + ': ' + why + ' — কিছুই সেভ হয়নি, ঠিক করে আবার সেভ করুন।' }; };
+      if (type === 'bool') { payload[key] = !!raw[id]; }
+      else if (type === 'int' || type === 'num') {
+        var v = type === 'int' ? Number(String(raw[id]).trim()) : parseFloat(raw[id]);
+        if (String(raw[id]).trim() === '' || !isFinite(v)) { bad('সঠিক সংখ্যা বসান'); return; }
+        if (type === 'int' && Math.floor(v) !== v) { bad('পূর্ণ সংখ্যা বসান (দশমিক নয়)'); return; }
+        if (v < f[3] || v > f[4]) { bad(f[3] + ' থেকে ' + f[4] + '-এর মধ্যে হতে হবে'); return; }
+        payload[key] = v;
+      } else if (type === 'csv') {
+        var parts = String(raw[id]).split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x !== ''; });
+        if (!parts.length || parts.some(function (x) { return !isFinite(Number(x)) || Number(x) < 0; })) { bad('কমা দিয়ে শুধু সংখ্যা বসান (যেমন 0.5,1,2)'); return; }
+        payload[key] = parts.join(',');
+      } else if (type === 'user') {
+        var u = String(raw[id]).trim();
+        if (!/^@[A-Za-z0-9_]{5,32}$/.test(u)) { bad('@ দিয়ে সঠিক Telegram ইউজারনেম বসান (যেমন @Software_Service_Support)'); return; }
+        payload[key] = u;
+      } else { // text
+        var t = String(raw[id]).trim();
+        if (t === '' && !SETTINGS_CLEARABLE[key]) { bad('খালি রাখা যাবে না'); return; }
+        payload[key] = key === 'banner_code' ? String(raw[id]) : t;
+      }
+      changedLabels.push(label);
     });
+    if (firstBad) {
+      msg(msgId, firstBad.text); toast(firstBad.text, false);
+      var badEl = document.getElementById(firstBad.id); if (badEl) badEl.focus();
+      return;
+    }
+    // Send maintenance_mode only when toggled — otherwise saving other
+    // settings at night would silently open/close work.
+    var _maintChecked = document.getElementById('sMaintenance').checked;
+    if (_maintChecked !== window._pwMaintManual) { payload.maintenance_mode = _maintChecked; changedLabels.push('Maintenance Mode'); }
+    if (!Object.keys(payload).length) { msg(msgId, 'ℹ️ কোনো পরিবর্তন নেই — সেভ করার কিছু নেই।'); return; }
     adminFetch('/admin/settings', { method: 'POST', body: JSON.stringify(payload) }).then(function (d) {
         if (d && d._migration_needed && d._migration_needed.length) {
-          msg(msgId, '⚠️ বেশিরভাগ সেভ হয়েছে, কিন্তু কিছু নতুন ফিল্ড (' + d._migration_needed.join(', ') + ') সেভ হয়নি — Supabase-এ সংশ্লিষ্ট migration (maintenance-এর জন্য migration_maintenance.sql) চালাতে হবে।');
-          toast('⚠️ Migration দরকার — নতুন ফিল্ড সেভ হয়নি', false);
-        } else { msg(msgId, '✅ Settings saved to server.'); toast('✅ সেটিংস সেভ হয়েছে'); }
-        loadLiveSettings();
+          msg(msgId, '⚠️ বাকি পরিবর্তন সেভ হয়েছে, কিন্তু এই ফিল্ডগুলো সেভ হয়নি (' + d._migration_needed.join(', ') + ') — Supabase-এ সংশ্লিষ্ট migration চালাতে হবে।');
+          toast('⚠️ Migration দরকার — কিছু ফিল্ড সেভ হয়নি', false);
+        } else {
+          msg(msgId, '✅ সেভ হয়েছে (' + changedLabels.length + 'টি পরিবর্তন): ' + changedLabels.join(', '));
+          toast('✅ সেটিংস সেভ হয়েছে');
+        }
+        loadLiveSettings(); // re-baseline from the server's stored values
       })
-      .catch(function () { msg(msgId, 'Save failed — server unreachable.'); });
+      .catch(function (e) { msg(msgId, '❌ সেভ হয়নি — সার্ভার বলেছে: ' + errText(e)); toast('❌ সেটিংস সেভ হয়নি', false); });
   };
   window.loadNotice = function () {
     if (!API_BASE) return;
@@ -801,7 +883,7 @@
     if (!live.authed) { msg('noticeMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন নোটিস দিতে পারবে।'); return; }
     adminFetch('/admin/notices', { method: 'POST', body: JSON.stringify({ body: document.getElementById('noticeText').value }) })
       .then(function () { msg('noticeMsg', '✅ নোটিস প্রকাশ হয়েছে — ইউজাররা হোমে দেখতে পাবে।'); loadNotice(); })
-      .catch(function () { msg('noticeMsg', '❌ সেভ হয়নি — সার্ভারে পৌঁছানো যায়নি।'); });
+      .catch(function (e) { msg('noticeMsg', '❌ সেভ হয়নি — সার্ভার বলেছে: ' + errText(e)); });
   };
   window.addTask = function () {
     var t = { title: document.getElementById('taskTitle').value || 'New task', kind: document.getElementById('taskKind').value, reward: parseFloat(document.getElementById('taskReward').value) || 0, visit_seconds: parseInt(document.getElementById('taskSeconds').value, 10) || 60 };
@@ -816,7 +898,7 @@
     }
     adminFetch('/admin/tasks', { method: 'POST', body: JSON.stringify(t) })
       .then(function () { loadLiveTasks(); msg('taskMsg', '✅ Task saved to server.'); })
-      .catch(function () { msg('taskMsg', 'Save failed — server unreachable.'); });
+      .catch(function (e) { msg('taskMsg', '❌ টাস্ক সেভ হয়নি — ' + errText(e)); });
   };
   window.editTask = function (id) {
     var t = (live.tasks || []).find(function (x) { return x.id === id; });
@@ -840,7 +922,7 @@
         else { body.url = target; body.visit_seconds = parseInt(document.getElementById('etSeconds').value, 10) || 60; }
         adminFetch('/admin/tasks/' + id + '/update', { method: 'POST', body: JSON.stringify(body) })
           .then(function () { closeModal(); loadLiveTasks(); toast('✅ টাস্ক আপডেট হয়েছে'); })
-          .catch(function () { toast('❌ টাস্ক আপডেট হয়নি।', false); });
+          .catch(function (e) { toast('❌ টাস্ক আপডেট হয়নি — ' + errText(e), false); });
       });
   };
   // Soft delete: task becomes inactive (users stop seeing it) but every
@@ -850,13 +932,13 @@
     if (!confirm('টাস্ক বন্ধ করুন — হিস্টোরি থাকবে, শুধু টাস্ক বন্ধ হবে। ইউজাররা আর এই টাস্ক দেখবে না, কিন্তু সবার কমপ্লিশন হিস্টোরি থেকে যাবে।')) return;
     adminFetch('/admin/tasks/' + id + '/delete', { method: 'POST', body: '{}' })
       .then(function () { loadLiveTasks(); msg('taskMsg', '⏸ টাস্ক বন্ধ করা হয়েছে — হিস্টোরি অক্ষত আছে।'); })
-      .catch(function () { msg('taskMsg', 'বন্ধ করা যায়নি — server unreachable.'); });
+      .catch(function (e) { msg('taskMsg', '❌ বন্ধ করা যায়নি — ' + errText(e)); });
   };
   window.reactivateTask = function (id) {
     if (!live.authed) { msg('taskMsg', '🔐 লগইন করুন — শুধু অ্যাডমিন টাস্ক চালু করতে পারবে।'); return; }
     adminFetch('/admin/tasks/' + id + '/reactivate', { method: 'POST', body: '{}' })
       .then(function () { loadLiveTasks(); msg('taskMsg', '▶️ টাস্ক আবার চালু হয়েছে।'); })
-      .catch(function () { msg('taskMsg', 'চালু করা যায়নি — server unreachable.'); });
+      .catch(function (e) { msg('taskMsg', '❌ চালু করা যায়নি — ' + errText(e)); });
   };
   // ---- Channel leave check (admin) ----
   // Best-effort: re-checks every completed channel task; if the user left,
@@ -873,7 +955,7 @@
           : ('✅ কেউ চ্যানেল ছাড়েনি — সব ঠিক আছে। (' + j.checked + ' টি টাস্ক চেক করা হয়েছে)'));
         loadLiveHistory(); loadLiveUsers();
       })
-      .catch(function () { msg('revokeMsg', 'Check failed — server unreachable.'); });
+      .catch(function (e) { msg('revokeMsg', '❌ চেক হয়নি — ' + errText(e)); });
   };
 
   // ---- Broadcast: text + optional image + optional link button ----
@@ -945,12 +1027,11 @@
           })
         }).then(function (j) {
           btn.disabled = false; btn.textContent = '📣 পাঠান';
-          if (j && j.error) { msg('bcMsg', '❌ ' + j.error); toast('❌ ব্রডকাস্ট যায়নি।', false); return; }
           var line = '✅ পাঠানো হয়েছে: ' + (j.sent || 0) + ' জন, ব্যর্থ: ' + (j.failed || 0) + ' জন (মোট ' + (j.total || 0) + ')';
           msg('bcMsg', line); toast(line);
-        }).catch(function () {
+        }).catch(function (e) {
           btn.disabled = false; btn.textContent = '📣 পাঠান';
-          msg('bcMsg', '❌ সার্ভারে পৌঁছানো যায়নি — আবার চেষ্টা করুন।');
+          msg('bcMsg', '❌ ব্রডকাস্ট যায়নি — সার্ভার বলেছে: ' + errText(e));
           toast('❌ ব্রডকাস্ট যায়নি।', false);
         });
       });
@@ -975,8 +1056,8 @@
         var ci = countryInfo(c);
         return '<div class="row-item"><div class="row-ic">' + ci.flag + '</div>' +
           '<div class="row-body"><div class="row-title">' + esc(ci.name) + (ci.code ? ' <span class="muted">· ' + ci.code + '</span>' : '') + '</div>' +
-          '<div class="row-sub">' + byCountry[c].users + ' জন ইউজার</div></div>' +
-          '<div class="row-amt">' + byCountry[c].ads + ' অ্যাড</div></div>';
+          '<div class="row-sub">' + (Number(byCountry[c].users) || 0) + ' জন ইউজার</div></div>' +
+          '<div class="row-amt">' + (Number(byCountry[c].ads) || 0) + ' অ্যাড</div></div>';
       }).join('') || '<div class="empty"><div class="big">🌍</div><b>No country data yet.</b></div>';
     renderUsers(); renderWithdrawals(); renderTasks(); renderHistory();
     if (!API_BASE) return; // demo mode: everything above is demo data.

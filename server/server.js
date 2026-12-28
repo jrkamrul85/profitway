@@ -26,10 +26,11 @@
  *
  * SECURITY NOTES (read before going live):
  * 1. Never expose SUPABASE_SERVICE_KEY or TELEGRAM_BOT_TOKEN to the client.
- * 2. /ad-reward trusts the Mini App's report that showGiga() resolved.
- *    That is NOT server-proof by itself. For production, also verify with
- *    Gigapub's server-side stats/callback (signed reward callback) when
- *    available, and keep the idempotency + hourly/daily limit checks here.
+ * 2. /ad-reward: Gigapub Mini App has no server callback, so the server
+ *    bounds fake claims instead — idempotency key, minimum interval
+ *    between credits, hourly/daily limits, and a single-use server-issued
+ *    ad-session token aged >= AD_MIN_WATCH_MS (AD_REQUIRE_SESSION_TOKEN=1
+ *    after the client sends it). Amount always from admin settings.
  * 3. Validate Telegram initData (HMAC-SHA256 with bot token) on every
  *    user endpoint before trusting telegram_id. verifyInitData() below
  *    implements the HMAC check; user endpoints reject missing/invalid
@@ -75,7 +76,21 @@ const ADMIN_ID = process.env.ADMIN_TELEGRAM_ID || '';
 // env, entered by Kamrul himself — never in chat/repo) and the hash
 // verifies. Mini App OfferWall 6309 is untouched.
 const GIGAPUB_BOT_ID = process.env.GIGAPUB_BOT_ID || '9708';
-const GIGAPUB_SECRET_KEY = process.env.GIGAPUB_SECRET_KEY || process.env.GIGAPUB_OFFERWALL_SECRET || '';
+// AUDIT FIX 2026-12-28: bot (9708) and Mini App (6309) secrets are SEPARATE
+// placements. GIGAPUB_OFFERWALL_SECRET is the Mini App 6309 secret (per
+// .env.example) and must never double as the bot postback secret, or vice
+// versa. If the 9708 secret was stored under GIGAPUB_OFFERWALL_SECRET in
+// Render, rename it to GIGAPUB_SECRET_KEY or /postback will answer 503.
+const GIGAPUB_SECRET_KEY = process.env.GIGAPUB_SECRET_KEY || '';
+const GIGAPUB_MINIAPP_SECRET = process.env.GIGAPUB_MINIAPP_SECRET_KEY || process.env.GIGAPUB_OFFERWALL_SECRET || '';
+const GIGAPUB_MINIAPP_PROJECT_ID = process.env.GIGAPUB_PROJECT_ID || '6309';
+// Telegram webhook secret (setWebhook secret_token). When set, every
+// /telegram-webhook call must carry it in x-telegram-bot-api-secret-token.
+const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+// Ad anti-fake tuning (env-overridable, safe defaults).
+const AD_MIN_INTERVAL_MS = Math.max(1000, Number(process.env.AD_REWARD_MIN_INTERVAL_MS || 5000));
+const AD_MIN_WATCH_MS = Math.max(1000, Number(process.env.AD_MIN_WATCH_MS || 5000));
+const AD_REQUIRE_SESSION_TOKEN = process.env.AD_REQUIRE_SESSION_TOKEN === '1';
 const GIGAPUB_BOT_OFFERWALL_URL = process.env.GIGAPUB_BOT_OFFERWALL_URL || ('https://wall.giga.pub/app/' + GIGAPUB_BOT_ID);
 
 const supabase = createClient(
@@ -96,7 +111,10 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
-app.set('trust proxy', true); // req.ip is the real client IP behind the host's proxy
+// AUDIT FIX 2026-12-28: trust exactly ONE proxy hop (Render). `true` trusted
+// the whole x-forwarded-for chain, so any client could spoof its IP/country
+// by sending its own x-forwarded-for header.
+app.set('trust proxy', 1);
 
 // ---- Telegram initData validation (HMAC-SHA256, per Telegram docs) ----
 // No demo/bypass mode: auth checks always run (removed 2026-12-16 audit).
@@ -176,6 +194,134 @@ function initDataError(req, telegramId) {
 function isUniqueViolation(err) {
   return !!err && (err.code === '23505' || /duplicate key/i.test(String(err.message || '')));
 }
+// ---- AUDIT FIX 2026-12-28: atomic balance changes ----
+// Every balance change goes through adjustBalance(): first the Postgres RPC
+// pw_adjust_balance (supabase/migration_atomic_balance.sql — one atomic
+// UPDATE ... SET balance = balance + delta, optional total_ads /
+// referral_earned deltas, optional minimum-result guard). Until that
+// migration runs, falls back to compare-and-swap: conditional UPDATE on the
+// exact old balance with retry, so concurrent credits/deducts can never
+// lose or double-apply a change. Returns { ok, balance, total_ads,
+// referral_earned } or { ok:false, error:'insufficient balance'|'...' }.
+// opts: { decimals=2, floorZero, requireSufficient, totalAdsDelta,
+//         referralDelta, touchLastSeen }
+let pwRpcAvailable = null; // null=untried, true/false cached after first try
+function roundTo(v, d) { const f = Math.pow(10, d); return Math.round(v * f) / f; }
+async function adjustBalance(telegramId, delta, opts) {
+  opts = opts || {};
+  const decimals = opts.decimals != null ? opts.decimals : 2;
+  delta = roundTo(Number(delta) || 0, Math.max(decimals, 4));
+  if (pwRpcAvailable !== false && !opts.floorZero) {
+    try {
+      const r = await supabase.rpc('pw_adjust_balance', {
+        p_telegram_id: telegramId, p_delta: delta,
+        p_total_ads_delta: opts.totalAdsDelta || 0,
+        p_referral_delta: opts.referralDelta || 0,
+        p_min_result: opts.requireSufficient ? 0 : null
+      });
+      if (!r.error) {
+        pwRpcAvailable = true;
+        const row = Array.isArray(r.data) ? r.data[0] : r.data;
+        if (!row) return { ok: false, error: opts.requireSufficient ? 'insufficient balance' : 'user not found' };
+        if (opts.touchLastSeen) supabase.from('users').update({ last_seen_at: new Date().toISOString() }).eq('telegram_id', telegramId).then(function(){}, function(){});
+        return { ok: true, balance: roundTo(Number(row.balance), decimals), total_ads: row.total_ads, referral_earned: Number(row.referral_earned || 0) };
+      }
+      if (/function|schema cache|does not exist/i.test(r.error.message || '')) pwRpcAvailable = false;
+      else return { ok: false, error: r.error.message };
+    } catch (e) { pwRpcAvailable = false; }
+  }
+  // CAS fallback (also used for floorZero, where delta depends on balance).
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const q = await supabase.from('users')
+      .select('balance, total_ads, referral_earned').eq('telegram_id', telegramId).single();
+    if (!q.data) return { ok: false, error: 'user not found' };
+    const oldBal = Number(q.data.balance || 0);
+    let applied = delta;
+    if (opts.floorZero && oldBal + applied < 0) applied = -oldBal;
+    const newBal = roundTo(oldBal + applied, decimals);
+    if (opts.requireSufficient && newBal < 0) return { ok: false, error: 'insufficient balance', balance: oldBal };
+    const patch = { balance: newBal };
+    if (opts.totalAdsDelta) patch.total_ads = (q.data.total_ads || 0) + opts.totalAdsDelta;
+    if (opts.referralDelta) patch.referral_earned = roundTo(Number(q.data.referral_earned || 0) + opts.referralDelta, 4);
+    if (opts.touchLastSeen) patch.last_seen_at = new Date().toISOString();
+    const upd = await supabase.from('users').update(patch)
+      .eq('telegram_id', telegramId).eq('balance', q.data.balance)
+      .select('balance, total_ads, referral_earned');
+    if (upd.error) return { ok: false, error: upd.error.message };
+    if (upd.data && upd.data.length) {
+      return { ok: true, balance: Number(upd.data[0].balance), total_ads: upd.data[0].total_ads, referral_earned: Number(upd.data[0].referral_earned || 0) };
+    }
+    // Balance changed under us — re-read and retry (never overwrite blindly).
+  }
+  return { ok: false, error: 'balance update conflict — retry' };
+}
+
+// ---- AUDIT FIX 2026-12-28: one-device-one-account enforcement ----
+// users.device_id exists in the schema. The client must send a persistent
+// device_id (body.device_id or x-device-id header); until it does, this is
+// dormant (no device_id = nothing to enforce, never blocks). When sent and
+// the toggle is ON: first account binds the device; a DIFFERENT account on
+// the same device is refused earning; the same account on a new device
+// re-binds (phone change must not lock the owner out).
+function requestDeviceId(req) {
+  const raw = (req.body && req.body.device_id) || req.headers['x-device-id'] || '';
+  const d = String(raw).trim();
+  return /^[A-Za-z0-9._-]{8,128}$/.test(d) ? d : null;
+}
+async function deviceBlocked(req, user, settings) {
+  if (!settings || !settings.one_device_one_account || !user) return false;
+  const deviceId = requestDeviceId(req);
+  if (!deviceId) return false;
+  if (user.device_id === deviceId) return false;
+  const other = await supabase.from('users').select('telegram_id')
+    .eq('device_id', deviceId).neq('telegram_id', user.telegram_id).limit(1);
+  if (other.data && other.data.length) return true;
+  // Bind / re-bind this account to the device (best-effort).
+  const upd = await supabase.from('users').update({ device_id: deviceId })
+    .eq('telegram_id', user.telegram_id);
+  if (!upd.error) user.device_id = deviceId;
+  return false;
+}
+
+// ---- AUDIT FIX 2026-12-28: server-issued ad session tokens ----
+// POST /ad-session (initData-verified) issues an HMAC token when the ad
+// STARTS; /ad-reward verifies signature, user, minimum watch time, expiry
+// and single use. An API-only script can no longer claim instantly in a
+// loop: each credit needs a fresh token aged >= AD_MIN_WATCH_MS, plus the
+// server-side minimum interval between credits. Legacy clients that send
+// no token still work (interval + limits enforced) until
+// AD_REQUIRE_SESSION_TOKEN=1 is set after the client update ships.
+const usedAdNonces = new Map(); // nonce -> exp
+function adTokenSecret() { return crypto.createHash('sha256').update('pw-ad-session:' + BOT_TOKEN).digest(); }
+function makeAdToken(telegramId) {
+  const payload = Buffer.from(JSON.stringify({
+    sub: String(telegramId), iat: Date.now(), nonce: crypto.randomBytes(12).toString('hex')
+  })).toString('base64url');
+  const sig = crypto.createHmac('sha256', adTokenSecret()).update(payload).digest('base64url');
+  return payload + '.' + sig;
+}
+function verifyAdToken(token, telegramId) {
+  if (!token || typeof token !== 'string' || !BOT_TOKEN) return { ok: false, error: 'ad_token required' };
+  const parts = token.split('.');
+  if (parts.length !== 2) return { ok: false, error: 'invalid ad_token' };
+  const expect = crypto.createHmac('sha256', adTokenSecret()).update(parts[0]).digest('base64url');
+  const a = Buffer.from(parts[1]), b = Buffer.from(expect);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, error: 'invalid ad_token' };
+  let j;
+  try { j = JSON.parse(Buffer.from(parts[0], 'base64url').toString()); } catch (e) { return { ok: false, error: 'invalid ad_token' }; }
+  if (String(j.sub) !== String(telegramId)) return { ok: false, error: 'ad_token user mismatch' };
+  const age = Date.now() - Number(j.iat || 0);
+  if (age < AD_MIN_WATCH_MS) return { ok: false, error: 'ad not watched long enough', retry_after_ms: AD_MIN_WATCH_MS - age };
+  if (age > 10 * 60 * 1000) return { ok: false, error: 'ad_token expired' };
+  if (usedAdNonces.has(j.nonce)) return { ok: false, error: 'ad_token already used' };
+  usedAdNonces.set(j.nonce, Date.now() + 10 * 60 * 1000);
+  if (usedAdNonces.size > 10000) {
+    const now = Date.now();
+    for (const [k, exp] of usedAdNonces) if (exp < now) usedAdNonces.delete(k);
+  }
+  return { ok: true };
+}
+
 
 // ---- Admin auth: Telegram initData HMAC + user id must equal ADMIN_ID ----
 // initData arrives as req.body.initData (POST) or the
@@ -292,29 +438,45 @@ function levelFor(totalAds) {
 // is allowed, a BD user on a VPN appears as their VPN exit country and
 // passes the gate — that is accepted by design, not a bug.
 function detectCountry(req) {
-  const h = req.headers || {};
-  const c = h['cf-ipcountry'] || h['x-vercel-ip-country'] || h['x-country'] || '';
-  return (typeof c === 'string' && c.length === 2) ? c.toUpperCase() : null;
+  // AUDIT FIX 2026-12-28: cf-ipcountry / x-vercel-ip-country / x-country are
+  // plain request headers on Render (nothing strips them), so trusting them
+  // let any client claim any country. Only trust cf-ipcountry when the
+  // operator confirms Cloudflare is really in front (TRUST_CF_COUNTRY=1).
+  if (process.env.TRUST_CF_COUNTRY !== '1') return null;
+  const c = (req.headers || {})['cf-ipcountry'] || '';
+  return (typeof c === 'string' && /^[A-Za-z]{2}$/.test(c) && c.toUpperCase() !== 'XX')
+    ? c.toUpperCase() : null;
+}
+function clientIp(req) {
+  // With trust proxy = 1, Express resolves req.ip from the rightmost
+  // x-forwarded-for hop added by Render; client-supplied hops are ignored.
+  let ip = (req && req.ip) || (req && req.socket && req.socket.remoteAddress) || '';
+  ip = String(ip).replace(/^::ffff:/, '').trim();
+  if (!ip || ip === '::1' || /^127\./.test(ip) || /^10\./.test(ip) ||
+      /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return null;
+  return ip;
 }
 // Render sends no country header, so resolve the CURRENT request IP via a
 // free lookup (cached). VPN users must pass: gate on where they are NOW,
 // never on a stale stored country from an earlier session.
-const countryCache = new Map();
+const countryCache = new Map(); // ip -> { c, exp }
 async function currentCountry(req) {
   const fromHeader = detectCountry(req);
   if (fromHeader) return fromHeader;
-  const xff = (req.headers && req.headers['x-forwarded-for']) || '';
-  const ip = String(xff).split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+  const ip = clientIp(req);
   if (!ip) return null;
-  if (countryCache.has(ip)) return countryCache.get(ip);
+  const hit = countryCache.get(ip);
+  if (hit && hit.exp > Date.now()) return hit.c;
   try {
     const ctrl = new AbortController();
     const t = setTimeout(function () { ctrl.abort(); }, 2500);
-    const r = await fetch('http://ip-api.com/json/' + encodeURIComponent(ip) + '?fields=countryCode', { signal: ctrl.signal });
+    // AUDIT FIX 2026-12-28: HTTPS lookup (was plain-HTTP ip-api, MITM-able).
+    const r = await fetch('https://ipwho.is/' + encodeURIComponent(ip) + '?fields=success,country_code', { signal: ctrl.signal });
     clearTimeout(t);
     const j = await r.json();
-    const c = j && j.countryCode ? String(j.countryCode).toUpperCase() : null;
-    countryCache.set(ip, c);
+    const c = j && j.success !== false && j.country_code ? String(j.country_code).toUpperCase() : null;
+    countryCache.set(ip, { c, exp: Date.now() + (c ? 6 * 3600e3 : 5 * 60e3) });
+    if (countryCache.size > 5000) countryCache.clear();
     return c;
   } catch (e) {
     return null;
@@ -345,6 +507,8 @@ async function insertEvent(table, row, req, user, opts) {
   return res;
 }
 async function countryBlocked(user, settings, req) {
+  // Inside the 10:00-18:00 window bd_allowed is effectively true (BD users
+  // work directly, no VPN/IP needed) and this returns false immediately.
   if (settings && settings.bd_allowed) return false;
   const country = await currentCountry(req);
   if (country) {
@@ -353,7 +517,11 @@ async function countryBlocked(user, settings, req) {
     }
     return country === 'BD';
   }
-  return !!(user && user.country === 'BD');
+  if (user && user.country) return user.country === 'BD';
+  // AUDIT FIX 2026-12-28: unknown country is NOT allowed to earn while the
+  // BD gate is on (fail closed). This only bites when bd_allowed is false;
+  // in the normal work window BD is allowed anyway.
+  return true;
 }
 // All daily/hourly buckets use Asia/Dhaka calendar time (UTC+6, no DST),
 // matching what the Mini App shows ("আজ বাকি" resets at Dhaka midnight).
@@ -387,7 +555,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'maintenance-manual-override-1', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'audit-fix-2026-12-28-1', time: new Date().toISOString() }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -444,6 +612,12 @@ function nextDhaka10am(nowMs) {
 }
 function effectiveSettings(raw) {
   const st = Object.assign({}, raw);
+  // AUDIT FIX 2026-12-28: vpn_block has no enforcement source (no VPN/IP
+  // intel provider; VPN use is allowed by rule) — report it OFF with an
+  // explicit enforced flag instead of a toggle that silently does nothing.
+  st.vpn_block = false;
+  st.vpn_block_enforced = false;
+  st.one_device_enforced = !!raw.one_device_one_account;
   st.maintenance_manual = !!raw.maintenance_mode;
   const open = workWindowOpen(st);
   st.work_window_open = open;
@@ -492,6 +666,8 @@ function adminSettingsView(raw) {
     maintenance_effective: eff.maintenance_effective,
     work_window_open: eff.work_window_open,
     work_hours: eff.work_hours,
+    vpn_block: false, vpn_block_enforced: false,
+    one_device_enforced: !!raw.one_device_one_account,
     _effective: { maintenance_mode: eff.maintenance_mode, bd_allowed: eff.bd_allowed, work_window_open: eff.work_window_open, work_override_until: raw.work_override_until || null }
   });
 }
@@ -584,6 +760,7 @@ app.post('/task-complete', async (req, res) => {
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ ok: false, error: 'device_already_used' });
   // Find the active tg_channel task for this channel; auto-provision the
   // canonical one (৳1.00) if the admin has not created it yet.
   let task = requestedTask;
@@ -608,9 +785,9 @@ app.post('/task-complete', async (req, res) => {
     if (isUniqueViolation(ins.error)) return res.json({ ok: true, credited: false, duplicate: true, task_id: task.id, joined: true, status: m.status, balance: Number(user.balance || 0) });
     return res.status(500).json({ ok: false, error: ins.error.message });
   }
-  const newBalance = Math.round((Number(user.balance || 0) + Number(task.reward || 1.00)) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-  return res.json({ ok: true, credited: true, task_id: task.id, reward: Number(task.reward || 1.00), balance: newBalance, joined: true, status: m.status });
+  const adj = await adjustBalance(telegram_id, Number(task.reward || 1.00), { touchLastSeen: true });
+  if (!adj.ok) return res.status(500).json({ ok: false, error: adj.error });
+  return res.json({ ok: true, credited: true, task_id: task.id, reward: Number(task.reward || 1.00), balance: adj.balance, joined: true, status: m.status });
 });
 
 // ---- 1c. Channel LEAVE check — deduct the task reward if they left ----
@@ -657,8 +834,7 @@ app.post('/task-revoke-check', async (req, res) => {
       const amount = Number(c.reward || 1.00);
       const u = await supabase.from('users').select('balance, country').eq('telegram_id', c.telegram_id).single();
       if (!u.data) continue;
-      const newBalance = Math.max(0, Math.round((Number(u.data.balance || 0) - amount) * 100) / 100);
-      await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', c.telegram_id);
+      await adjustBalance(c.telegram_id, -amount, { floorZero: true });
       await supabase.from('task_completions').update({ status: 'revoked', revoked_at: new Date().toISOString() }).eq('telegram_id', c.telegram_id).eq('task_id', c.task_id);
       await insertEvent('transactions', {
         telegram_id: c.telegram_id, kind: 'task_revoke', amount: -amount,
@@ -744,6 +920,7 @@ app.post('/web-visit/start', async (req, res) => {
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ ok: false, error: 'device_already_used' });
   const task = await getOrProvisionWebTask(task_id);
   if (!task) return res.status(500).json({ ok: false, error: 'task lookup failed' });
   const url = task.url || WEB_VISIT_DEFAULT_URL;
@@ -773,6 +950,7 @@ app.post('/web-visit/verify', async (req, res) => {
   if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ ok: false, error: 'device_already_used' });
   const task = await getOrProvisionWebTask(task_id);
   if (!task) return res.status(500).json({ ok: false, error: 'task lookup failed' });
   const { data: comp } = await supabase.from('task_completions').select('*')
@@ -794,9 +972,9 @@ app.post('/web-visit/verify', async (req, res) => {
   }
   if (upd.error || !upd.data) return res.json({ ok: true, credited: false, duplicate: true, balance: Number(user.balance || 0) });
   const reward = Number(task.reward || WEB_VISIT_REWARD);
-  const newBalance = Math.round((Number(user.balance || 0) + reward) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-  return res.json({ ok: true, credited: true, task_id: task.id, reward, balance: newBalance });
+  const adj = await adjustBalance(telegram_id, reward, { touchLastSeen: true });
+  if (!adj.ok) return res.status(500).json({ ok: false, error: adj.error });
+  return res.json({ ok: true, credited: true, task_id: task.id, reward, balance: adj.balance });
 });
 
 // Public latest notice (no auth) — admin changes sync to the user app.
@@ -815,7 +993,7 @@ app.get('/notices/latest', async (req, res) => {
 // Public settings the Mini App displays/uses — admin changes sync here.
 app.get('/settings', async (req, res) => {
   const st = await getSettings();
-  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','earn_notice','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus','maintenance_mode','maintenance_message','work_window_open','work_hours'];
+  const pick = ['reward_per_ad','hourly_limit','daily_limit','min_withdraw','referral_percent','referral_verify_ads','ad_cooldown_seconds','gigapub_enabled','bd_allowed','missions_enabled','mission_bonus_10','mission_bonus_50','mission_bonus_100','leaderboard_enabled','leaderboard_prize_enabled','leaderboard_prize_amount','offerwall_enabled','offerwall_project_id','offerwall_max_reward','offerwall_user_share_percent','offerwall_unit_verified','offerwall_manual_approval','levels_enabled','withdraw_bkash','withdraw_nagad','withdraw_rocket','withdraw_recharge','withdraw_binance','support_username','channel_username','web_visit_reward','channel_task_reward','checkin_rewards','withdraw_fee_percent','withdraw_presets','web_visit_seconds','banner_enabled','banner_code','earn_notice','ref_milestone_enabled','ref_tier1_count','ref_tier1_bonus','ref_tier2_count','ref_tier2_bonus','ref_tier3_count','ref_tier3_bonus','maintenance_mode','maintenance_message','work_window_open','work_hours','vpn_block','vpn_block_enforced','one_device_one_account','one_device_enforced'];
   const out = {};
   for (const k of pick) out[k] = st[k];
   res.setHeader('Cache-Control', 'public, max-age=30');
@@ -823,10 +1001,31 @@ app.get('/settings', async (req, res) => {
 });
 
 // ---- 2. Ad reward (idempotent, limits enforced) ----
-// POST { telegram_id, reward_id, amount, initData } -> { credited, balance }
+// POST /ad-session { telegram_id, initData } -> { ad_token } issued when
+// the ad STARTS (see verifyAdToken). Client sends it back on /ad-reward.
+app.post('/ad-session', async (req, res) => {
+  const { telegram_id } = req.body || {};
+  if (!telegram_id) return res.status(400).json({ ok: false, error: 'telegram_id required' });
+  const authErr = initDataError(req, telegram_id);
+  if (authErr) return res.status(authErr.status).json({ ok: false, error: authErr.error });
+  const settings = await getSettings();
+  if (maintenanceBlock(settings, res)) return;
+  if (settings.gigapub_enabled === false) return res.status(403).json({ ok: false, error: 'ads disabled by admin' });
+  return res.json({ ok: true, ad_token: makeAdToken(telegram_id), min_watch_ms: AD_MIN_WATCH_MS });
+});
+// POST { telegram_id, reward_id, ad_token?, initData } -> { credited, balance }
+// Amount is NEVER taken from the client. Anti-fake: idempotency key
+// required + format-checked, server minimum interval between credits,
+// hourly/daily limits, and (when sent) a single-use server ad-session
+// token aged >= AD_MIN_WATCH_MS. Gigapub has no server callback for the
+// Mini App placement, so this bounds fake-claim speed to a real watch
+// cadence instead of trusting the client's completion flag alone.
 app.post('/ad-reward', async (req, res) => {
-  const { telegram_id, reward_id, amount } = req.body || {};
+  const { telegram_id, reward_id, ad_token } = req.body || {};
   if (!telegram_id || !reward_id) return res.status(400).json({ credited: false, error: 'telegram_id and reward_id required' });
+  if (typeof reward_id !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(reward_id)) {
+    return res.status(400).json({ credited: false, error: 'invalid reward_id' });
+  }
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
   const settings = await getSettings();
@@ -848,8 +1047,16 @@ app.post('/ad-reward', async (req, res) => {
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   // Country gate: foreign-only while bd_allowed is OFF.
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  if (lastAd.data && lastAd.data.length && Date.now() - new Date(lastAd.data[0].created_at).getTime() < 1000) {
-    return res.status(429).json({ credited: false, error: 'too fast — wait 1 second between ads' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  if (ad_token || AD_REQUIRE_SESSION_TOKEN) {
+    const tok = verifyAdToken(ad_token, telegram_id);
+    if (!tok.ok) return res.status(429).json({ credited: false, error: tok.error, retry_after_ms: tok.retry_after_ms || null });
+  }
+  // Server-side minimum elapsed between credited ads (was 1s — an API
+  // script could claim the hourly limit in under a minute).
+  const minInterval = Math.max(AD_MIN_INTERVAL_MS, Number(settings.ad_cooldown_seconds || 0) * 1000);
+  if (lastAd.data && lastAd.data.length && Date.now() - new Date(lastAd.data[0].created_at).getTime() < minInterval) {
+    return res.status(429).json({ credited: false, error: 'too fast — wait between ads', retry_after_ms: minInterval - (Date.now() - new Date(lastAd.data[0].created_at).getTime()) });
   }
   if ((h.count || 0) >= settings.hourly_limit) return res.status(429).json({ credited: false, error: 'hourly limit reached' });
   if ((d.count || 0) >= settings.daily_limit) return res.status(429).json({ credited: false, error: 'daily limit reached' });
@@ -864,29 +1071,27 @@ app.post('/ad-reward', async (req, res) => {
     if (isUniqueViolation(ev.error)) return res.json({ credited: false, duplicate: true });
     return res.status(500).json({ credited: false, error: ev.error.message });
   }
-  const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
-  const newTotal = (user.total_ads || 0) + 1;
+  const adj = await adjustBalance(telegram_id, credit, { totalAdsDelta: 1, touchLastSeen: true });
+  if (!adj.ok) { console.error('ad-reward balance failed', telegram_id, reward_id, adj.error); return res.status(500).json({ credited: false, error: adj.error }); }
+  const newTotal = adj.total_ads != null ? adj.total_ads : (user.total_ads || 0) + 1;
   // Referral: 5% to referrer ONLY after this user reaches 100 total ads.
   const wantRef = !!(user.referred_by && newTotal >= settings.referral_verify_ads);
-  const [, ref] = await Promise.all([
-    supabase.from('users').update({ balance: newBalance, total_ads: newTotal, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id),
-    wantRef ? supabase.from('referrals').select('*').eq('referred_id', telegram_id).single() : Promise.resolve({ data: null })
-  ]);
+  const ref = wantRef ? await supabase.from('referrals').select('*').eq('referred_id', telegram_id).single() : { data: null };
   if (wantRef && ref.data) {
     const commission = Math.round(credit * Number(settings.referral_percent) / 100 * 10000) / 10000;
-    const refUser = await supabase.from('users').select('balance, referral_earned').eq('telegram_id', user.referred_by).single();
-    if (refUser.data) {
-      await Promise.all([
-        supabase.from('users').update({
-          balance: Math.round((Number(refUser.data.balance || 0) + commission) * 10000) / 10000,
-          referral_earned: Math.round((Number(refUser.data.referral_earned || 0) + commission) * 10000) / 10000
-        }).eq('telegram_id', user.referred_by),
-        supabase.from('referrals').update({ verified: true, referred_ads: newTotal, commission_earned: Number(ref.data.commission_earned || 0) + commission }).eq('id', ref.data.id)
-      ]);
+    await adjustBalance(user.referred_by, commission, { decimals: 4, referralDelta: commission });
+    // Conditional update so concurrent commissions cannot lose each other.
+    for (let i = 0; i < 5; i++) {
+      const cur = await supabase.from('referrals').select('commission_earned').eq('id', ref.data.id).single();
+      if (!cur.data) break;
+      const upd = await supabase.from('referrals')
+        .update({ verified: true, referred_ads: newTotal, commission_earned: Math.round((Number(cur.data.commission_earned || 0) + commission) * 10000) / 10000 })
+        .eq('id', ref.data.id).eq('commission_earned', cur.data.commission_earned).select('id');
+      if (upd.data && upd.data.length) break;
     }
   }
   if (wantRef) { try { await checkRefMilestones(user.referred_by, settings); } catch(e){} }
-  return res.json({ credited: true, balance: newBalance, total_ads: newTotal });
+  return res.json({ credited: true, balance: adj.balance, total_ads: newTotal });
 });
 
 
@@ -904,7 +1109,7 @@ async function checkRefMilestones(referrerId, settings){
     if(ins.error) continue; // unique = already claimed / table missing
     const u=await supabase.from('users').select('balance,referral_earned,country').eq('telegram_id',referrerId).single();
     if(u.data){
-      await supabase.from('users').update({balance:Math.round((Number(u.data.balance||0)+t.bonus)*100)/100,referral_earned:Math.round((Number(u.data.referral_earned||0)+t.bonus)*100)/100}).eq('telegram_id',referrerId);
+      await adjustBalance(referrerId, t.bonus, { referralDelta: t.bonus });
       await insertEvent('transactions',{telegram_id:referrerId,kind:'referral_milestone',amount:t.bonus,label:'Referral milestone bonus ('+t.count+' verified)',status:'credited'},null,u.data);
       credited.push(t);
     }
@@ -926,19 +1131,27 @@ app.post('/withdraw-request', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'withdraw method not available' });
   }
   const user = await getOrCreateUser(telegram_id, null, req);
-  if (user && user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
-  if (!user || Number(user.balance || 0) < Number(amount)) return res.status(400).json({ ok: false, error: 'insufficient balance' });
+  if (!user) return res.status(500).json({ ok: false, error: 'user lookup failed' });
+  if (user.banned) return res.status(403).json({ ok: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ ok: false, error: 'bd_not_allowed' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ ok: false, error: 'device_already_used' });
   const feePct = Number(settings.withdraw_fee_percent || 0);
   const feeNote = feePct > 0 ? ('Fee ' + feePct + '% = ৳' + (Number(amount) * feePct / 100).toFixed(2) + ', payout ৳' + (Number(amount) * (100 - feePct) / 100).toFixed(2)) : null;
   const nameNote = account_name ? ('Withdrawal name: ' + String(account_name).slice(0, 80)) : null;
-  const ins = await insertEvent('withdrawals', { telegram_id, amount: Math.round(Number(amount) * 100) / 100, method: String(method).toLowerCase(), account, status: 'pending', admin_note: [nameNote, feeNote].filter(Boolean).join(' · ') || null }, req, user, { select: true, single: true });
-  if (ins.error) return res.status(500).json({ ok: false, error: ins.error.message });
-  const newBalance = Math.round((Number(user.balance) - Number(amount)) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', telegram_id);
+  // AUDIT FIX 2026-12-28: deduct ATOMICALLY first (requireSufficient), so
+  // two parallel requests can never both pass a balance check and
+  // double-withdraw. If the row insert then fails, refund immediately.
+  const amt = Math.round(Number(amount) * 100) / 100;
+  const adj = await adjustBalance(telegram_id, -amt, { requireSufficient: true });
+  if (!adj.ok) return res.status(400).json({ ok: false, error: adj.error === 'insufficient balance' ? 'insufficient balance' : adj.error });
+  const ins = await insertEvent('withdrawals', { telegram_id, amount: amt, method: String(method).toLowerCase(), account, status: 'pending', admin_note: [nameNote, feeNote].filter(Boolean).join(' · ') || null }, req, user, { select: true, single: true });
+  if (ins.error) {
+    await adjustBalance(telegram_id, amt, {});
+    return res.status(500).json({ ok: false, error: ins.error.message });
+  }
   // Return the new balance so the Mini App can sync to it instead of
   // deducting locally a second time (that was a double-deduct bug).
-  return res.json({ ok: true, withdrawal: ins.data, balance: newBalance });
+  return res.json({ ok: true, withdrawal: ins.data, balance: adj.balance });
 });
 
 // ---- 4. Profile / level / country gate status ----
@@ -976,6 +1189,7 @@ app.post('/me', async (req, res) => {
       }
     }
   } catch (e) { /* non-fatal */ }
+  const deviceConflict = await deviceBlocked(req, user, settings);
   if (!settings.maintenance_mode) { try { await checkRefMilestones(telegram_id, settings); } catch(e){} }
   const claims = await supabase.from('referral_milestone_claims').select('tier,amount').eq('telegram_id', telegram_id);
   const claimedTiers = (claims.data||[]).map(c=>c.tier);
@@ -992,7 +1206,8 @@ app.post('/me', async (req, res) => {
     country: user.country || detectCountry(req) || 'unknown',
     balance: Number(user.balance || 0), total_ads: user.total_ads || 0, ads_today: adsTodayQ.count || 0, ads_hour: adsHourQ.count || 0,
     level, banned: !!user.banned,
-    allowed: !(await countryBlocked(user, settings, req)),
+    allowed: !(await countryBlocked(user, settings, req)) && !deviceConflict,
+    device_conflict: deviceConflict,
     bd_allowed: !!settings.bd_allowed,
     referral_count: refRows.length,
     referral_verified: refRows.filter(r => r.verified).length,
@@ -1015,6 +1230,7 @@ app.post('/checkin', async (req, res) => {
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
   const rewards = String(settings.checkin_rewards || '0.5,0.5,0.5,1,1,1.5,2').split(',').map(Number);
   const today = dhakaDateString();
   const yesterday = dhakaDateString(Date.now() - 86400000);
@@ -1028,9 +1244,9 @@ app.post('/checkin', async (req, res) => {
     if (isUniqueViolation(ins.error)) return res.json({ credited: false, duplicate: true, balance: Number(user.balance || 0) });
     return res.status(500).json({ credited: false, error: ins.error.message });
   }
-  const newBalance = Math.round((Number(user.balance || 0) + reward) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-  return res.json({ credited: true, reward, streak, balance: newBalance });
+  const adj = await adjustBalance(telegram_id, reward, { touchLastSeen: true });
+  if (!adj.ok) return res.status(500).json({ credited: false, error: adj.error });
+  return res.json({ credited: true, reward, streak, balance: adj.balance });
 });
 
 // ---- 5. Daily Missions (server-verified from ad_events, once per day) ----
@@ -1072,6 +1288,7 @@ app.post('/missions/claim', async (req, res) => {
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
   // Server-verified: count THIS user's completed ads today from ad_events.
   const dayStart = utcDayStart();
   const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayStart);
@@ -1081,9 +1298,9 @@ app.post('/missions/claim', async (req, res) => {
   const today = dhakaDateString();
   const ins = await insertEvent('mission_claims', { telegram_id, mission_key, claim_date: today, reward: mission.bonus }, req, user, { select: true, single: true });
   if (ins.error) return res.json({ credited: false, duplicate: true, error: 'already claimed today' });
-  const newBalance = Math.round((Number(user.balance || 0) + mission.bonus) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', telegram_id);
-  return res.json({ credited: true, bonus: mission.bonus, balance: newBalance });
+  const adj = await adjustBalance(telegram_id, mission.bonus, {});
+  if (!adj.ok) return res.status(500).json({ credited: false, error: adj.error });
+  return res.json({ credited: true, bonus: mission.bonus, balance: adj.balance });
 });
 
 // ---- 6. Leaderboard (weekly, read-only, badge only by default) ----
@@ -1105,9 +1322,10 @@ app.get('/leaderboard', async (req, res) => {
     const { data: users } = await supabase.from('users').select('telegram_id, name, username, country, total_ads').in('telegram_id', ids);
     for (const u of users || []) names[u.telegram_id] = u;
   }
+  // AUDIT FIX 2026-12-28: telegram_id is a private identifier — never in
+  // the public leaderboard response (was exposed to anyone, no auth).
   const board = top.map(([id, ads], i) => ({
     rank: i + 1,
-    telegram_id: Number(id),
     name: (names[id] && names[id].name) || 'User',
     username: (names[id] && names[id].username) || '',
     country: (names[id] && names[id].country) || '',
@@ -1133,11 +1351,33 @@ app.get('/leaderboard', async (req, res) => {
 // crediting an unverified unit could pay 100x too much or too little.
 // While the guard is on, nothing is inserted, so the claim stays pending
 // in Gigapub and is recovered via sdk.pending() after verification.
-// NOTE: server-side hash validation (advanced mode) needs the OfferWall
-// secretKey from partner.giga.pub — wire it here if that mode is enabled
-// on the project. Until then: initData gate + idempotency + share + cap.
+// AUDIT FIX 2026-12-28: the amount here is CLIENT-supplied (SDK event in
+// the user's browser) — never auto-credit it unverified. Auto-credit is
+// allowed ONLY when the Mini App 6309 secret (GIGAPUB_MINIAPP_SECRET_KEY /
+// GIGAPUB_OFFERWALL_SECRET — a DIFFERENT placement secret from bot 9708)
+// is configured AND the claim hash verifies timing-safe against Gigapub's
+// sha1(userId:projectId:rewardId:amount:secret) format. In every other
+// case (no secret, no/bad hash) the claim is recorded PENDING for manual
+// admin approval, whatever offerwall_manual_approval says. Cap +
+// idempotency unchanged. NOTE: the 6309 hash format is not yet confirmed
+// against a real Gigapub claim — until one verifies, everything simply
+// stays pending (safe default), it never pays on a guessed format.
+function verifyMiniAppOfferHash(telegramId, rewardId, amountRaw, hash, projectId) {
+  if (!GIGAPUB_MINIAPP_SECRET || !hash || !/^[a-f0-9]{40}$/i.test(String(hash))) return false;
+  const h = String(hash).toLowerCase();
+  const forms = [...new Set([String(amountRaw), String(Number(amountRaw))])];
+  return forms.some(function (a) {
+    const expected = crypto.createHash('sha1')
+      .update(`${telegramId}:${projectId}:${rewardId}:${a}:${GIGAPUB_MINIAPP_SECRET}`)
+      .digest('hex');
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(h));
+  });
+}
 app.post('/offerwall-reward', async (req, res) => {
-  const { telegram_id, reward_id, amount } = req.body || {};
+  const { telegram_id, reward_id, amount, hash } = req.body || {};
+  if (reward_id != null && (typeof reward_id !== 'string' && typeof reward_id !== 'number' || String(reward_id).length > 128)) {
+    return res.status(400).json({ credited: false, error: 'invalid reward_id' });
+  }
   if (!telegram_id || !reward_id) return res.status(400).json({ credited: false, error: 'telegram_id and reward_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ credited: false, error: authErr.error });
@@ -1153,16 +1393,26 @@ app.post('/offerwall-reward', async (req, res) => {
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  const existing = await supabase.from('offerwall_rewards').select('id, status, amount').eq('reward_id', reward_id).single();
+  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  const hashVerified = verifyMiniAppOfferHash(
+    telegram_id, reward_id, amount, hash,
+    String(settings.offerwall_project_id || GIGAPUB_MINIAPP_PROJECT_ID));
+  const existing = await supabase.from('offerwall_rewards').select('id, status, amount, telegram_id').eq('reward_id', reward_id).single();
+  if (existing.data && String(existing.data.telegram_id) !== String(telegram_id)) {
+    return res.status(403).json({ credited: false, error: 'reward belongs to another user' });
+  }
   if (existing.data) {
-    if (existing.data.status === 'pending' && settings.offerwall_manual_approval === false && unitVerified) {
+    if (existing.data.status === 'pending' && hashVerified && settings.offerwall_manual_approval === false && unitVerified) {
       const credit0 = Number(existing.data.amount || 0);
       const upd0 = await supabase.from('offerwall_rewards').update({ status: 'credited' }).eq('id', existing.data.id).eq('status', 'pending').select('id');
       if (!upd0.error && upd0.data && upd0.data.length && credit0 > 0) {
-        const nb0 = Math.round((Number(user.balance || 0) + credit0) * 100) / 100;
-        await supabase.from('users').update({ balance: nb0, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+        const adj0 = await adjustBalance(telegram_id, credit0, { touchLastSeen: true });
+        if (!adj0.ok) {
+          await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('id', existing.data.id);
+          return res.status(500).json({ credited: false, error: adj0.error });
+        }
         await insertEvent('transactions', { telegram_id, kind: 'offerwall', amount: credit0, label: 'OfferWall task', status: 'credited' }, req, user);
-        return res.json({ credited: true, amount: credit0, balance: nb0 });
+        return res.json({ credited: true, amount: credit0, balance: adj0.balance });
       }
     }
     if (existing.data.status === 'pending') return res.json({ credited: false, pending: true, duplicate: true });
@@ -1173,8 +1423,9 @@ app.post('/offerwall-reward', async (req, res) => {
   const credit = Math.min(cap, Math.round(raw * share) / 100);
   if (credit <= 0) return res.status(400).json({ credited: false, error: 'invalid amount' });
   // Manual approval (admin OfferWall section): record as pending, credit
-  // only when the admin approves. Rows are never deleted.
-  const manual = settings.offerwall_manual_approval !== false || !unitVerified;
+  // only when the admin approves. Rows are never deleted. Unverified
+  // client claims are ALWAYS pending (audit fix above).
+  const manual = !hashVerified || settings.offerwall_manual_approval !== false || !unitVerified;
   const rowStatus = manual ? 'pending' : 'credited';
   const description = String((req.body || {}).description || '').slice(0, 200) || null;
   let ins = await insertEvent('offerwall_rewards', {
@@ -1189,16 +1440,19 @@ app.post('/offerwall-reward', async (req, res) => {
     if (isUniqueViolation(ins.error)) return res.json({ credited: false, duplicate: true });
     return res.status(500).json({ credited: false, error: ins.error.message });
   }
-  if (manual) return res.json({ credited: false, pending: true, amount: credit });
-  const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
+  if (manual) return res.json({ credited: false, pending: true, amount: credit, verified: hashVerified });
+  const adj = await adjustBalance(telegram_id, credit, { touchLastSeen: true });
+  if (!adj.ok) {
+    await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('reward_id', reward_id);
+    return res.status(500).json({ credited: false, error: adj.error });
+  }
   // Append-only ledger row (admin History reads offerwall_rewards itself,
   // so this is the audit trail, not a second display entry).
   await insertEvent('transactions', {
     telegram_id, kind: 'offerwall', amount: credit,
     label: 'OfferWall task', status: 'credited'
   }, req, user);
-  return res.json({ credited: true, amount: credit, balance: newBalance });
+  return res.json({ credited: true, amount: credit, balance: adj.balance });
 });
 
 
@@ -1288,10 +1542,8 @@ async function gigapubPostbackHandler(req, res) {
       const upd0 = await supabase.from('offerwall_rewards')
         .update({ status: 'credited' }).eq('id', existing.data.id).eq('status', 'pending').select('id');
       if (!upd0.error && upd0.data && upd0.data.length && credit0 > 0) {
-        const nb0 = Math.round((Number(user.balance || 0) + credit0) * 100) / 100;
-        const bal0 = await supabase.from('users')
-          .update({ balance: nb0, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-        if (bal0.error) {
+        const bal0 = await adjustBalance(telegram_id, credit0, { touchLastSeen: true });
+        if (!bal0.ok) {
           await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('id', existing.data.id);
           return res.status(500).send('Credit failed');
         }
@@ -1320,14 +1572,12 @@ async function gigapubPostbackHandler(req, res) {
     return res.status(500).send('Record failed');
   }
   if (manual) return res.send('OK'); // pending for admin approval
-  const newBalance = Math.round((Number(user.balance || 0) + credit) * 100) / 100;
-  const bal = await supabase.from('users')
-    .update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', telegram_id);
-  if (bal.error) {
+  const bal = await adjustBalance(telegram_id, credit, { touchLastSeen: true });
+  if (!bal.ok) {
     // Roll the row back to pending so Gigapub's retry (or admin approve)
     // credits it — never leave a "credited" row with no balance change.
     await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('reward_id', dbRewardId);
-    console.error('postback balance update failed', bal.error.message);
+    console.error('postback balance update failed', bal.error);
     return res.status(500).send('Credit failed');
   }
   await insertEvent('transactions', {
@@ -1394,8 +1644,12 @@ app.post('/admin/offerwall/:id/approve', async (req, res) => {
   if (!upd.data || !upd.data.length) return res.json({ ok: true, duplicate: true });
   const credit = Number(row.amount || 0);
   const uq = await supabase.from('users').select('balance, country').eq('telegram_id', row.telegram_id).single();
-  const newBalance = Math.round((Number((uq.data || {}).balance || 0) + credit) * 100) / 100;
-  await supabase.from('users').update({ balance: newBalance, last_seen_at: new Date().toISOString() }).eq('telegram_id', row.telegram_id);
+  const adj = await adjustBalance(row.telegram_id, credit, { touchLastSeen: true });
+  if (!adj.ok) {
+    await supabase.from('offerwall_rewards').update({ status: 'pending' }).eq('id', id);
+    return res.status(500).json({ error: adj.error });
+  }
+  const newBalance = adj.balance;
   await insertEvent('transactions', {
     telegram_id: row.telegram_id, kind: 'offerwall', amount: credit,
     label: 'OfferWall task', status: 'credited'
@@ -1492,9 +1746,9 @@ app.post('/admin/users/:id/balance', async (req, res) => {
   if (!isFinite(amount) || amount === 0) return res.status(400).json({ error: 'non-zero amount required' });
   const { data: user } = await supabase.from('users').select('telegram_id, balance, country').eq('telegram_id', req.params.id).single();
   if (!user) return res.status(404).json({ error: 'user not found' });
-  const newBalance = Math.max(0, Math.round((Number(user.balance || 0) + amount) * 100) / 100);
-  const upd = await supabase.from('users').update({ balance: newBalance }).eq('telegram_id', req.params.id);
-  if (upd.error) return res.status(500).json({ error: upd.error.message });
+  const adj = await adjustBalance(Number(req.params.id), amount, { floorZero: true });
+  if (!adj.ok) return res.status(500).json({ error: adj.error });
+  const newBalance = adj.balance;
   await insertEvent('transactions', {
     telegram_id: Number(req.params.id), kind: 'adjustment', amount,
     label: 'Admin adjustment', status: 'credited'
@@ -1683,8 +1937,7 @@ app.post('/admin/withdrawals/:id/decide', async (req, res) => {
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   // Rejected = refund the amount to the user's balance.
   if (decision === 'rejected' && upd.data) {
-    const u = await supabase.from('users').select('balance').eq('telegram_id', upd.data.telegram_id).single();
-    if (u.data) await supabase.from('users').update({ balance: Number(u.data.balance || 0) + Number(upd.data.amount) }).eq('telegram_id', upd.data.telegram_id);
+    await adjustBalance(upd.data.telegram_id, Number(upd.data.amount), {});
   }
   return res.json({ ok: true, withdrawal: upd.data });
 });
@@ -1785,6 +2038,11 @@ app.post('/admin/settings', async (req, res) => {
   const allowed = ['reward_per_ad', 'hourly_limit', 'daily_limit', 'min_withdraw', 'referral_percent', 'referral_verify_ads', 'ad_cooldown_seconds', 'gigapub_enabled', 'monetag_enabled', 'vpn_block', 'bd_allowed', 'missions_enabled', 'mission_bonus_10', 'mission_bonus_50', 'mission_bonus_100', 'leaderboard_enabled', 'leaderboard_prize_enabled', 'leaderboard_prize_amount', 'offerwall_enabled', 'offerwall_project_id', 'offerwall_max_reward', 'offerwall_user_share_percent', 'offerwall_unit_verified', 'offerwall_manual_approval', 'levels_enabled', 'one_device_one_account', 'withdraw_bkash', 'withdraw_nagad', 'withdraw_rocket', 'withdraw_recharge', 'withdraw_binance', 'support_username', 'channel_username', 'web_visit_reward', 'channel_task_reward', 'checkin_rewards', 'withdraw_fee_percent', 'withdraw_presets', 'web_visit_seconds', 'banner_enabled', 'banner_code', 'earn_notice', 'ref_milestone_enabled', 'ref_tier1_count', 'ref_tier1_bonus', 'ref_tier2_count', 'ref_tier2_bonus', 'ref_tier3_count', 'ref_tier3_bonus', 'maintenance_mode', 'maintenance_message', 'work_override_until'];
   const patch = {};
   for (const k of allowed) if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
+  // AUDIT FIX 2026-12-28: vpn_block is not enforced anywhere (VPN allowed
+  // by rule, no detection provider) — never store ON and pretend it works.
+  const settingsNotes = [];
+  if (patch.vpn_block) settingsNotes.push('vpn_block is not enforced (VPN allowed, no detection provider) — kept OFF');
+  if (patch.vpn_block !== undefined) patch.vpn_block = false;
   // Manual toggle is master (Kamrul, 2026-12-27 night): saving
   // maintenance OFF outside 10:00-18:00 opens work until next 10:00
   // Dhaka; saving ON closes immediately and clears any override.
@@ -1805,20 +2063,33 @@ app.post('/admin/settings', async (req, res) => {
     upd = await supabase.from('settings').update(patch).eq('id', 1).select().single();
     if (upd.error) return res.status(500).json({ error: upd.error.message });
     pubInvalidate();
-    return res.json(Object.assign({}, adminSettingsView(Object.assign({}, SETTINGS_DEFAULTS, upd.data)), { _migration_needed: skipped }));
+    return res.json(Object.assign({}, adminSettingsView(Object.assign({}, SETTINGS_DEFAULTS, upd.data)), { _migration_needed: skipped, _notes: settingsNotes }));
   }
   if (upd.error) return res.status(500).json({ error: upd.error.message });
   pubInvalidate();
-  return res.json(adminSettingsView(Object.assign({}, SETTINGS_DEFAULTS, upd.data)));
+  return res.json(Object.assign({}, adminSettingsView(Object.assign({}, SETTINGS_DEFAULTS, upd.data)), { _notes: settingsNotes }));
 });
 
 
 // ---- Bot welcome (/start webhook) + Gigapub Bot Offerwall (/offers) ----
 app.post('/telegram-webhook', async (req, res) => {
+  // AUDIT FIX 2026-12-28: when TELEGRAM_WEBHOOK_SECRET is set (Render env
+  // + setWebhook secret_token with the SAME value), only Telegram can call
+  // this — anyone else gets 401 and cannot forge /start updates. Until it
+  // is set the bot keeps working exactly as before (no breakage).
+  if (TELEGRAM_WEBHOOK_SECRET) {
+    const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+    const a = Buffer.from(got), b = Buffer.from(TELEGRAM_WEBHOOK_SECRET);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(401).json({ ok: false });
+    }
+  }
   res.json({ ok: true });
   try {
-    const msg = req.body && req.body.message;
-    if (!msg || !msg.chat || !msg.text) return;
+    const upd = req.body;
+    if (!upd || typeof upd !== 'object' || typeof upd.update_id !== 'number') return;
+    const msg = upd.message;
+    if (!msg || !msg.chat || typeof msg.chat.id !== 'number' || typeof msg.text !== 'string') return;
     const command = (msg.text.trim().split(/\s+/)[0] || '').split('@')[0].toLowerCase();
     if (command === '/start' || command === '/offers') {
       const settings = await getSettings();
@@ -1893,3 +2164,8 @@ module.exports.gigapubPostbackHash = gigapubPostbackHash;
 module.exports.workWindowOpen = workWindowOpen;
 module.exports.effectiveSettings = effectiveSettings;
 module.exports.dhakaHourNow = dhakaHourNow;
+module.exports.adjustBalance = adjustBalance;
+module.exports.verifyAdToken = verifyAdToken;
+module.exports.makeAdToken = makeAdToken;
+module.exports.verifyMiniAppOfferHash = verifyMiniAppOfferHash;
+module.exports.clientIp = clientIp;

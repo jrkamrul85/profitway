@@ -97,11 +97,11 @@
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('tasks')">
                     <span class="menu-icon">📣</span>
-                    <span>TG টাস্ক</span><small class="menu-sub">জয়েনে ৳1.00</small>
+                    <span>TG টাস্ক</span><small class="menu-sub">জয়েনে <span id="tgTaskMenuReward">৳0.10</span></small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('tasks')">
                     <span class="menu-icon">🌐</span>
-                    <span>ওয়েব ভিজিট</span><small class="menu-sub">ভিজিটে ৳0.30</small>
+                    <span>ওয়েব ভিজিট</span><small class="menu-sub">ভিজিটে <span id="webTaskMenuReward">৳0.10</span></small>
                 </button>
                 <button type="button" class="menu-item" onclick="showScreen('leaderboard')">
                     <span class="menu-icon">🏆</span>
@@ -177,7 +177,7 @@
                 <div class="th">
                     <div class="ti">📣</div>
                     <div><b>TG টাস্ক</b><small>চ্যানেল/গ্রুপে জয়েন করুন</small></div>
-                    <div class="reward"><b>৳1.00</b><small>প্রতি জয়েন</small></div>
+                    <div class="reward"><b id="tgTaskEarnReward">৳0.10</b><small>প্রতি জয়েন</small></div>
                 </div>
                 <button type="button" class="go-btn" onclick="showScreen('tasks')">টাস্ক দেখুন</button>
             </div>
@@ -185,17 +185,17 @@
             <div class="task-card" data-task-kind="web_visit">
                 <div class="th">
                     <div class="ti">🌐</div>
-                    <div><b>ওয়েব ভিজিট</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>
-                    <div class="reward"><b>৳0.30</b><small>প্রতি ভিজিট</small></div>
+                    <div><b>ওয়েব ভিজিট</b><small data-web-visit-seconds>পার্টনার সাইটে 60 সেকেন্ড থাকুন</small></div>
+                    <div class="reward"><b id="webTaskEarnReward">৳0.10</b><small>প্রতি ভিজিট</small></div>
                 </div>
                 <button type="button" class="go-btn" onclick="showScreen('tasks')">ভিজিট করুন</button>
             </div>
 
-            <div class="task-card">
+            <div class="task-card" data-missions-promo style="display:none">
                 <div class="th">
                     <div class="ti">🎯</div>
                     <div><b>ডেইলি মিশন</b><small>অ্যাড দেখে মিশন শেষ করুন</small></div>
-                    <div class="reward"><b>৳3.50</b><small>দিনে সর্বোচ্চ</small></div>
+                    <div class="reward"><b id="missionMaxReward">৳3.50</b><small>দিনে সর্বোচ্চ</small></div>
                 </div>
                 <button type="button" class="go-btn" onclick="showScreen('missions')">মিশন দেখুন</button>
             </div>
@@ -223,7 +223,7 @@
                 <button type="button" class="back-btn" onclick="goBack()" aria-label="ফিরে যান">‹</button>
                 <div><div class="page-title">ডেইলি মিশন</div><small class="page-sub">অ্যাড দেখে মিশন শেষ করুন</small></div>
             </div>
-            <p class="note" style="font-size:12.5px;">আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ ৳3.50 বাড়তি।</p>
+            <p class="note" style="font-size:12.5px;display:none" data-missions-promo>আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ <span id="missionMaxNote">৳3.50</span> বাড়তি।</p>
             <div id="missionsList"></div>
             <div class="msg" id="missionMsg"></div>
         </section>
@@ -257,8 +257,8 @@
             <div class="task-card" data-task-kind="tg_channel" data-fallback-task="1">
                 <div class="th">
                     <div class="ti">📣</div>
-                    <div><b>Telegram Channel Join</b><small><span id="channelName">@ProfitWayBDBot</span> · <span class="badge" id="tgTaskBadge">Not joined</span></small></div>
-                    <div class="reward"><b>৳1.00</b><small>প্রতি জয়েন</small></div>
+                    <div><b>টেলিগ্রাম চ্যানেলে জয়েন করুন</b><small><span id="channelName">@ProfitWayBDBot</span> · <span class="badge" id="tgTaskBadge">Not joined</span></small></div>
+                    <div class="reward"><b id="tgTaskFallbackReward">৳0.10</b><small>প্রতি জয়েন</small></div>
                 </div>
                 <button type="button" class="go-btn" id="joinChannelBtn">জয়েন করুন</button>
                 <button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" id="verifyChannelBtn">Verify করুন</button>
@@ -269,8 +269,8 @@
             <div class="task-card" data-task-kind="web_visit" data-fallback-task="1">
                 <div class="th">
                     <div class="ti">🌐</div>
-                    <div><b>ওয়েব ভিজিট</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>
-                    <div class="reward"><b>৳0.30</b><small>প্রতি ভিজিট</small></div>
+                    <div><b>ওয়েব ভিজিট</b><small data-web-visit-seconds>পার্টনার সাইটে 60 সেকেন্ড থাকুন</small></div>
+                    <div class="reward"><b id="webTaskFallbackReward">৳0.10</b><small>প্রতি ভিজিট</small></div>
                 </div>
                 <p class="note" style="font-size:12.5px;">পার্টনার সাইট: TechBlog BD · Movie Nexas · Shop Deals BD</p>
                 <button type="button" class="go-btn" id="webVisitBtn">ভিজিট করুন</button>
@@ -307,7 +307,7 @@
                     <div class="empty-state"><div style="font-size:34px;">⏳</div><b>অফার খোঁজা হচ্ছে…</b><small>এক মুহূর্ত অপেক্ষা করুন।</small></div>
                 </div>
                 <button type="button" class="go-btn" id="offerwallBtn" style="display:none">🎁 অফারের তালিকা খুলুন</button>
-                <div class="msg" id="offerwallShareNote">💡 অফারে যত টাকা লেখা আছে, <b>ঠিক তত টাকাই</b> সরাসরি আপনার ব্যালেন্সে যাবে — কাজ শেষ হলেই অটোমেটিক যোগ হবে, অপেক্ষা লাগবে না!</div><div class="msg" id="offerwallMsg"></div>
+                <div class="msg" id="offerwallShareNote">💡 অফারে যত টাকা লেখা আছে, <b>ঠিক তত টাকাই</b> কাজ শেষ করে যাচাই/অনুমোদন হলেই আপনার ব্যালেন্সে যোগ হবে — যাচাই পর্যন্ত রিওয়ার্ড pending থাকতে পারে।</div><div class="msg" id="offerwallMsg"></div>
             </div>
             <p class="note" style="font-size:12.5px;margin-top:10px;">অফার দেশ অনুযায়ী বদলায় — আপনার দেশে অফার না থাকলে তালিকা খালি দেখাবে। রিওয়ার্ড শুধু যাচাই হওয়া সম্পূর্ণ কাজের জন্যই দেওয়া হয়।</p>
         </section>
@@ -534,16 +534,16 @@
             <div class="support-card">
                 <div class="support-head">
                     <span class="support-ic">💬</span>
-                    <div><b>ProfitWay সাপোর্ট</b><small>প্রশ্ন বা সমস্যা হলে আমরা আছি — চ্যানেলে আপডেট, বটে সরাসরি মেসেজ।</small></div>
+                    <div><b>ProfitWay সাপোর্ট</b><small>প্রশ্ন বা সমস্যা হলে আমরা আছি — চ্যানেলে আপডেট, সাপোর্টে সরাসরি মেসেজ।</small></div>
                 </div>
                 <button type="button" class="support-btn channel" onclick="openProfitWayChannel()">
                     <span class="support-btn-ic">📣</span>
                     <span class="support-btn-txt"><b>টেলিগ্রাম চ্যানেলে জয়েন করুন</b><small id="supportChannelName">@ProfitWayBDBot · আপডেট ও ঘোষণা</small></span>
                     <span class="chev">›</span>
                 </button>
-                <button type="button" class="support-btn" onclick="if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openTelegramLink){Telegram.WebApp.openTelegramLink('https://t.me/ProfitWayBD_Bot')}else{window.open('https://t.me/ProfitWayBD_Bot','_blank')}">
+                <button type="button" class="support-btn" id="supportContactBtn" data-support-username="Software_Service_Support">
                     <span class="support-btn-ic">✉️</span>
-                    <span class="support-btn-txt"><b>সাপোর্টে মেসেজ করুন</b><small>@ProfitWayBD_Bot · সরাসরি কথা বলুন</small></span>
+                    <span class="support-btn-txt"><b>সাপোর্টে মেসেজ করুন</b><small id="supportContactName">@Software_Service_Support · সরাসরি কথা বলুন</small></span>
                     <span class="chev">›</span>
                 </button>
                 <div class="support-faq">
@@ -552,13 +552,13 @@
                     <details><summary>🎁 রিওয়ার্ড আসেনি কেন?</summary><p>চিন্তা নেই, আগে এই তিনটা দেখুন: ১) <b>VPN চালু আছে তো?</b> বন্ধ থাকলে চালু করে আবার চেষ্টা করুন। ২) অ্যাড পুরোটা শেষ করেছেন তো? মাঝপথে বের হলে রিওয়ার্ড আসে না। ৩) অ্যাকাউন্টে কোনো সমস্যা থাকতে পারে। সব ঠিক থাকার পরও না এলে সাপোর্টে মেসেজ করুন — আমরা আছি পাশে! 💬</p></details>
                     <details><summary>📣 চ্যানেল টাস্কে Verify ফেইল হচ্ছে কেন?</summary><p>সহজ নিয়ম: প্রথমে চ্যানেলে <b>Join</b> করুন, জয়েন সম্পূর্ণ হলে অ্যাপে ফিরে <b>Verify</b> চাপুন — রিওয়ার্ড সাথে সাথে! জয়েন না করে Verify চাপলে বা চ্যানেল ছেড়ে গেলে ফেইল হবে।</p></details>
                     <details><summary>🛡️ VPN ব্যবহার করা যাবে?</summary><p>অবশ্যই! VPN ব্যবহার সম্পূর্ণ অনুমোদিত। বাংলাদেশ থেকে ব্যবহার করলে VPN চালু করে বিদেশি সার্ভার সিলেক্ট করুন। নির্দিষ্ট দেশের সার্ভার ব্যবহারের নির্দেশনা থাকলে সেটাই অনুসরণ করুন — তাহলেই সব টাস্ক ও রিওয়ার্ড ঠিকমতো কাজ করবে। ✅</p></details>
-                    <details><summary>⚡ আয় বাড়ানোর সেরা উপায় কী?</summary><p>প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন, মিশন বোনাস নিন, আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈</p></details>
+                    <details><summary>⚡ আয় বাড়ানোর সেরা উপায় কী?</summary><p>প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন<span data-missions-promo style="display:none">, মিশন বোনাস নিন</span>, আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈</p></details>
                     <details><summary>🧱 OfferWall থেকে কত আয় হয়?</summary><p>এটাই সবচেয়ে বড় আয়ের জায়গা! 🎯 OfferWall-এ গেম খেলা, অ্যাপ ইন্সটল, সার্ভে পূরণের মতো সহজ অফার থাকে — একটা অফার শেষ করলেই আনুমানিক <b>৳৫০ থেকে ৳৫০০+</b> পর্যন্ত রিওয়ার্ড পেতে পারেন! বড় অফারে আরও বেশি। প্রতিদিন নতুন অফার আসে, তাই রোজ একবার ঢুঁ মেরে দেখুন — সুযোগ হাতছাড়া করবেন না! 🔥</p></details>
-                    <details><summary>💰 দিনে মোট কত আয় করা সম্ভব?</summary><p>সব সোর্স মিলিয়ে হিসাবটা দারুণ! অ্যাড দেখা, ওয়েব ভিজিট, TG টাস্ক, চেক-ইন, মিশন বোনাস, OfferWall আর রেফার কমিশন — সক্রিয় ইউজাররা প্রতিদিন আনুমানিক <b>৳১০০–৳৫০০+</b> পর্যন্ত আয় করতে পারেন। যত বেশি সোর্স ব্যবহার করবেন, আয় তত বাড়বে! 💸</p></details>
+                    <details><summary>💰 দিনে মোট কত আয় করা সম্ভব?</summary><p>সব সোর্স মিলিয়ে হিসাবটা দারুণ! অ্যাড দেখা, ওয়েব ভিজিট, TG টাস্ক, চেক-ইন<span data-missions-promo style="display:none">, মিশন বোনাস</span>, OfferWall আর রেফার কমিশন — সক্রিয় ইউজাররা প্রতিদিন আনুমানিক <b>৳১০০–৳৫০০+</b> পর্যন্ত আয় করতে পারেন। যত বেশি সোর্স ব্যবহার করবেন, আয় তত বাড়বে! 💸</p></details>
                     <details><summary>😴 ঘুমিয়ে থাকলেও কি আয় হয়?</summary><p>হ্যাঁ! এটাই রেফারের মজা — আপনার রেফার করা বন্ধুরা যখনই আয় করবে, তাদের আয়ের <b>৫% কমিশন</b> আপনার ব্যালেন্সে জমতেই থাকবে, আপনি ঘুমিয়ে থাকলেও! একবার টিম বানিয়ে ফেললে আয় চলতেই থাকে। 🌙💰</p></details>
                     <details><summary>🧮 কাজ না করেও একজনের সমান আয় — কীভাবে?</summary><p>হিসাবটা খুব সহজ আর দারুণ! 🤩 প্রতিটা রেফার থেকে আপনি পান তার আয়ের <b>৫%</b> কমিশন। তাহলে <b>১০ জন</b> সক্রিয় রেফার মানেই ৫% × ১০ = <b>৫০%</b> — মানে একজন মানুষের আয়ের অর্ধেক, আপনি কোনো কাজ না করেই! আর <b>২০ জন</b> রেফার হলে ৫% × ২০ = <b>১০০%</b> — পুরো একজন ব্যক্তির সমান আয়, নিজে একটাও অ্যাড না দেখে, এমনকি ঘুমিয়ে থাকলেও! 😴💰 রেফার যত বাড়াবেন, আয় ততই একজন মানুষের আয়কে ছাড়িয়ে যাবে — ৫০ জনে আড়াই গুণ, ১০০ জনে পাঁচ গুণ! ভাবুন তো — একজন মানুষ সারাদিন পরিশ্রম করে প্রতিদিন আনুমানিক <b>৳২০০</b> আয় করেন, আর আপনি কোনো পরিশ্রম ছাড়াই, শুধু রেফার করে বসে বসেই তাঁর চেয়েও বেশি আয় করতে পারছেন! 😍 তাই আজই টিম বানানো শুরু করুন — আপনার টিম কাজ করবে, আয় জমবে আপনার ব্যালেন্সে! 👑🚀</p></details>
                     <details><summary>📅 ডেইলি চেক-ইনে কী পাই?</summary><p>প্রতিদিন অ্যাপে ঢুকে চেক-ইন করলেই ফ্রি বোনাস! টানা ৭ দিন চেক-ইন করলে বোনাস বাড়তে বাড়তে শেষ দিনে সবচেয়ে বড় পুরস্কার। একদিনও মিস করবেন না — স্ট্রিক ভাঙলেই আবার শুরু থেকে! 🎁</p></details>
-                    <details><summary>🎯 ডেইলি মিশন বোনাস কী?</summary><p>প্রতিদিনের লক্ষ্য পূরণ করলেই বাড়তি বোনাস! ১০/৫০/১০০টা অ্যাড দেখলেই ধাপে ধাপে বোনাস আনলক হয় — অ্যাডের আয়ের উপর এক্সট্রা টাকা, একদম ফ্রি! 🏆</p></details>
+                    <details data-missions-promo style="display:none"><summary>🎯 ডেইলি মিশন বোনাস কী?</summary><p>প্রতিদিনের লক্ষ্য পূরণ করলেই বাড়তি বোনাস! ১০/৫০/১০০টা অ্যাড দেখলেই ধাপে ধাপে বোনাস আনলক হয় — অ্যাডের আয়ের উপর এক্সট্রা টাকা, একদম ফ্রি! 🏆</p></details>
                     <details><summary>🌐 ওয়েব ভিজিট টাস্কে আয় কেমন?</summary><p>খুবই সহজ — ওয়েবসাইটে গিয়ে নির্দিষ্ট সময় থাকলেই রিওয়ার্ড! মাত্র কয়েক সেকেন্ডে আয়, দিনে একাধিক ওয়েব ভিজিট টাস্ক থাকে। অ্যাডের পাশাপাশি এটা বাড়তি আয়ের দারুণ উপায়। 🚀</p></details>
                     <details><summary>🏅 লিডারবোর্ডে থাকলে কী লাভ?</summary><p>সাপ্তাহিক লিডারবোর্ডে টপে থাকা মানেই আপনি সেরাদের একজন! 👑 নিয়মিত সক্রিয় থাকলে আপনার নাম সবার উপরে জ্বলবে — আর টপ ইউজারদের জন্য বিশেষ অফার ও বোনাসের সুযোগও আসতে পারে।</p></details>
                     <details><summary>🆓 এখানে কি টাকা বিনিয়োগ করতে হয়?</summary><p>এক টাকাও না! ProfitWay সম্পূর্ণ ফ্রি — কোনো ডিপোজিট নেই, কোনো ফি নেই। শুধু আপনার সময় দিন, আয় আপনার। ঝুঁকি ছাড়াই শুরু করুন! ✅</p></details>
@@ -594,7 +594,7 @@
                 <h3>ProfitWay · v1.1</h3>
                 <p class="muted" style="font-size:12.5px;">Telegram Mini App · Phase 1 · @ProfitWayBD_Bot</p>
                 <p class="muted" style="font-size:12.5px;">এক Telegram ID-তে এক অ্যাকাউন্ট। ফেক ভিউ / একাধিক অ্যাকাউন্ট = ব্যান, পেআউট নেই। VPN ব্যবহার করা যায়। অ্যাড না দেখলে রিওয়ার্ড নেই। উইথড্র রিভিউয়ের পর অনুমোদন হয়।</p>
-                <p class="muted" style="font-size:12.5px;">সাপোর্ট: <span id="supportLine">@ProfitWayBD_Bot</span> · jrkamrul85@gmail.com</p>
+                <p class="muted" style="font-size:12.5px;">সাপোর্ট: <span id="supportLine">@Software_Service_Support</span> · jrkamrul85@gmail.com</p>
             </div>
         </section>
     </div>
@@ -617,6 +617,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=86"></script>
+    <script src="app.js?v=87"></script>
 </body>
 </html>

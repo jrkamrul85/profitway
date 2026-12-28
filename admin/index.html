@@ -227,14 +227,14 @@
         <h3>⚙️ OfferWall সেটিংস</h3>
         <div class="card-sub">শুধু OfferWall-এর সেটিংস — এখান থেকে বদলালে সার্ভারেই সেভ হবে।</div>
         <label class="check"><input type="checkbox" id="sOw"><span><b>OfferWall চালু</b><span>Gigapub-এ OfferWall প্রজেক্ট বানানোর আগে OFF রাখবেন।</span></span></label>
-        <label class="check"><input type="checkbox" id="sOwManual" checked><span><b>ম্যানুয়াল অনুমোদন</b><span>ON থাকলে প্রতিটা কাজ Pending থাকবে — আপনি Approve করলেই টাকা যাবে। OFF হলে অটো ক্রেডিট।</span></span></label>
+        <label class="check"><input type="checkbox" id="sOwManual" checked><span><b>ম্যানুয়াল অনুমোদন (সবচেয়ে নিরাপদ: ON)</b><span>ON থাকলে প্রতিটা কাজ Pending থাকবে — আপনি Approve করলেই টাকা যাবে। OFF হলে যাচাই ছাড়াই অটো ক্রেডিট হবে — ঝুঁকি বুঝে তবেই OFF করবেন।</span></span></label>
         <div class="form-grid">
           <div><label>OfferWall Project ID</label><input id="sOwPid" placeholder="partner.giga.pub থেকে (OfferWall প্রজেক্ট)"></div>
-          <div><label>প্রতি কাজে সর্বোচ্চ রিওয়ার্ড (৳)</label><input id="sOwMax" type="number" step="0.01" value="5.00"></div>
+          <div><label>প্রতি কাজে সর্বোচ্চ রিওয়ার্ড — ক্যাপ (৳)</label><input id="sOwMax" type="number" step="0.01" min="0" value="5.00"></div>
           <div><label>ইউজারের শেয়ার (%)</label><input id="sOwShare" type="number" step="1" min="0" max="100" value="40"></div>
         </div>
         <label class="check"><input type="checkbox" id="sOwUnit"><span><b>রিওয়ার্ডের টাকার একক যাচাই হয়েছে</b><span>Gigapub amount কোন এককে দেয় তা নিশ্চিত না হলে OFF রাখবেন — OFF থাকলে কোনো রিওয়ার্ড ক্রেডিট হবে না (কাজ pending থাকবে, হারাবে না)।</span></span></label>
-        <p class="muted">OfferWall প্রতি কাজ সম্পন্ন হলে টাকা দেয়, প্রতি ভিউতে নয়। ইউজার পাবে মোট আয়ের শেয়ার % (ডিফল্ট ৪০%), সর্বোচ্চ ক্যাপ পর্যন্ত।</p>
+        <p class="muted">OfferWall প্রতি কাজ সম্পন্ন হলে টাকা দেয়, প্রতি ভিউতে নয়। ইউজার পাবে শেয়ার % অনুযায়ী, তবে কোনো কাজেই ক্যাপের বেশি যাবে না। নিরাপদ থাকতে ম্যানুয়াল অনুমোদন ON ও ক্যাপ কম রাখুন — মান এখানে বদলালেই বদলাবে না, সেভ চাপলে তবেই সার্ভারে যাবে (শুধু বদলানো ফিল্ড)।</p>
         <button class="btn" style="margin-top:14px" onclick="saveSettings()">💾 OfferWall সেটিংস সেভ করুন</button>
         <div class="msg" id="owSettingsMsg"></div>
       </div>
@@ -260,18 +260,18 @@
           <div><label>চেক-ইন রিওয়ার্ড (৭ দিন, কমা দিয়ে)</label><input id="sCheckinRewards" value="0.5,0.5,0.5,1,1,1.5,2"></div>
           <div><label>উইথড্র ফি %</label><input id="sWdFee" type="number" step="0.1" value="0"></div>
           <div><label>উইথড্র প্রিসেট (কমা দিয়ে)</label><input id="sWdPresets" value="100,200,500"></div>
-          <div><label>সাপোর্ট ইউজারনেম</label><input id="sSupport" value="@ProfitWayBD_Bot"></div>
+          <div><label>সাপোর্ট ইউজারনেম</label><input id="sSupport" value="@Software_Service_Support"><p class="muted" id="sSupportHint" style="margin:4px 0 0">ইউজাররা এই ইউজারনেমেই সাপোর্টে মেসেজ দেবে।</p></div>
         </div>
         <label class="check"><input type="checkbox" id="sGigapub" checked><span><b>Gigapub চালু</b><span>Gigapub ads enabled — বন্ধ করলে অ্যাড দেখানো বন্ধ হবে।</span></span></label>
 
-        <div class="sec-label">🌍 দেশের গেট — শুধু বিদেশি ইউজার</div>
-        <div class="note"><b>টার্গেট শুধু বিদেশি ইউজার।</b> VPN ব্যবহার করা যায় — VPN ব্লক চালু করবেন না।</div>
-        <label class="check"><input type="checkbox" id="sBdAllowed"><span><b>বাংলাদেশ থেকে ব্যবহার চালু (bd_allowed)</b><span>ডিফল্ট OFF — OFF থাকলে বাংলাদেশের ইউজার ব্লক থাকবে। শুধু চাইলে ON করবেন।</span></span></label>
-        <label class="check"><input type="checkbox" id="sVpn"><span><b>VPN ব্লক</b><span>OFF রাখবেন — VPN ব্যবহার করা যায়।</span></span></label>
-        <label class="check"><input type="checkbox" id="sOneDevice" checked><span><b>এক ডিভাইস, এক অ্যাকাউন্ট</b><span>One device, one account — একাধিক অ্যাকাউন্ট রোধ করে।</span></span></label>
+        <div class="sec-label">🌍 দেশের গেট</div>
+        <label class="check"><input type="checkbox" id="sBdAllowed"><span><b>বাংলাদেশ থেকে ব্যবহার চালু (bd_allowed)</b><span>OFF থাকলে বাংলাদেশের IP থেকে ব্যবহার ব্লক থাকবে।</span></span></label>
+        <label class="check"><input type="checkbox" id="sVpn" disabled><span><b>VPN ব্লক</b><span>⚠️ এখনো সার্ভারে কার্যকর (enforce) হয় না — তাই বন্ধ (disabled) রাখা হয়েছে, ON/OFF করলেও কিছু হবে না। সার্ভারে enforce চালু হলেই এখান থেকে নিয়ন্ত্রণ করা যাবে।</span></span></label>
+        <label class="check"><input type="checkbox" id="sOneDevice" disabled><span><b>এক ডিভাইস, এক অ্যাকাউন্ট</b><span>⚠️ এখনো সার্ভারে কার্যকর (enforce) হয় না — তাই বন্ধ (disabled) রাখা হয়েছে, ON/OFF করলেও একাধিক অ্যাকাউন্ট রোধ হবে না। সার্ভারে enforce চালু হলেই এখান থেকে নিয়ন্ত্রণ করা যাবে।</span></span></label>
 
         <div class="sec-label">🎯 ডেইলি মিশন</div>
-        <label class="check"><input type="checkbox" id="sMissions" checked><span><b>মিশন চালু</b><span>Daily missions enabled — ১০/৫০/১০০ অ্যাডে বোনাস।</span></span></label>
+        <label class="check"><input type="checkbox" id="sMissions"><span><b>মিশন চালু (missions_enabled)</b><span>ON থাকলেই ১০/৫০/১০০ অ্যাডে বোনাস যাবে। OFF থাকলে বোনাস যাবে না — তখন অ্যাপ/বটে মিশনের প্রচারও বন্ধ রাখতে হবে, নাহলে ইউজার প্রতারিত মনে করবে।</span></span></label>
+        <p class="muted" id="sMissionsState">সার্ভার থেকে মিশনের বর্তমান অবস্থা লোড হচ্ছে…</p>
         <div class="form-grid">
           <div><label>বোনাস — ১০ অ্যাড (৳)</label><input id="sM10" type="number" step="0.01" value="0.50"></div>
           <div><label>বোনাস — ৫০ অ্যাড (৳)</label><input id="sM50" type="number" step="0.01" value="1.00"></div>
@@ -360,6 +360,6 @@
   </div>
 </div>
 <div id="toastWrap" class="toast-wrap"></div>
-<script src="admin.js?v=41"></script>
+<script src="admin.js?v=42"></script>
 </body>
 </html>

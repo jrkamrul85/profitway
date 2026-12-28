@@ -28,9 +28,17 @@
     levels.forEach(function (l) { if (totalAds >= l.minAds) cur = l; });
     return cur;
   }
+  function deviceId() {
+    try {
+      var d = localStorage.getItem('pw_device_id');
+      if (!d) { d = 'dev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 12); localStorage.setItem('pw_device_id', d); }
+      return d;
+    } catch (e) { return ''; }
+  }
   function apiPost(path, body) {
     body = body || {};
     body.telegram_id = user().id;
+    body.device_id = deviceId();
     body.initData = tg ? tg.initData : '';
     return fetch(CFG.apiBase + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -67,6 +75,63 @@
     });
   }
   function fmt(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+  // Support contact is @Software_Service_Support. A stale server/config
+  // value pointing at the bot itself must not override that; any other
+  // admin-set support username is respected.
+  function supportUsername() {
+    var u = String(CFG.supportUsername || '').trim();
+    if (!u || u.toLowerCase() === '@profitwaybd_bot' || u.toLowerCase() === 'profitwaybd_bot') return '@Software_Service_Support';
+    return u.charAt(0) === '@' ? u : '@' + u;
+  }
+  // Missions: connected mode hides all mission promotion until the server
+  // settings confirm missions_enabled (live default is OFF). Demo mode
+  // (no apiBase) keeps local missions so the flow can be tested offline.
+  CFG.missionsEnabled = !CFG.apiBase;
+  function applyMissionsVisibility() {
+    var on = !!CFG.missionsEnabled;
+    document.querySelectorAll('[data-missions-promo]').forEach(function (el) {
+      el.style.display = on ? '' : 'none';
+    });
+    // Daily-max copy follows the actual mission bonuses, never hardcoded.
+    var total = (CFG.missions || []).reduce(function (a, m) { return a + (Number(m.bonus) || 0); }, 0);
+    ['missionMaxReward', 'missionMaxNote'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && total > 0) el.textContent = '৳' + total.toFixed(2);
+    });
+  }
+  // Task reward copy follows server settings / live task data. When
+  // several tasks of a kind pay differently, show the honest range.
+  function taskRewardText(kind) {
+    var vals = [];
+    if (serverTasks) serverTasks.forEach(function (t) {
+      if (t.kind === kind && isFinite(Number(t.reward))) vals.push(Number(t.reward));
+    });
+    if (!vals.length) {
+      var v = kind === 'tg_channel' ? CFG.channelTaskReward : CFG.webVisitReward;
+      if (v != null && isFinite(Number(v))) vals.push(Number(v));
+    }
+    if (!vals.length) return null;
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    return lo === hi ? '৳' + lo.toFixed(2) : '৳' + lo.toFixed(2) + '–৳' + hi.toFixed(2);
+  }
+  function applyTaskRewardCopy() {
+    [['tg_channel', ['tgTaskMenuReward', 'tgTaskEarnReward', 'tgTaskFallbackReward']],
+     ['web_visit', ['webTaskMenuReward', 'webTaskEarnReward', 'webTaskFallbackReward']]].forEach(function (pair) {
+      var txt = taskRewardText(pair[0]); if (!txt) return;
+      pair[1].forEach(function (id) { var el = document.getElementById(id); if (el) el.textContent = txt; });
+    });
+    // Web-visit duration copy follows the live task/settings seconds.
+    var secs = null;
+    if (serverTasks) serverTasks.forEach(function (t) {
+      if (t.kind === 'web_visit' && Number(t.visit_seconds) > 0 && secs === null) secs = Number(t.visit_seconds);
+    });
+    if (secs === null && Number(CFG.webVisitSeconds) > 0) secs = Number(CFG.webVisitSeconds);
+    if (secs !== null) {
+      document.querySelectorAll('[data-web-visit-seconds]').forEach(function (el) {
+        el.textContent = 'পার্টনার সাইটে ' + secs + ' সেকেন্ড থাকুন';
+      });
+    }
+  }
   function showMsg(id, text, ok) {
     var el = document.getElementById(id); if (!el) return;
     el.textContent = text; el.className = 'msg show ' + (ok ? 'ok' : 'err');
@@ -307,7 +372,7 @@
           var pill = (st === 'paid' || st === 'approved' || st === 'credited') ? '<span class="pill go">' + (st === 'approved' ? 'Approved ✓' : 'Paid ✓') + '</span>'
             : (st === 'rejected') ? '<span class="pill bad">Rejected</span>'
             : '<span class="pill wait">Pending</span>';
-          return '<div class="row-item"><div class="ri">💸</div><div class="rt"><b>' + h.type + '</b><small>' + h.date + '</small></div>' + pill + '</div>';
+          return '<div class="row-item"><div class="ri">💸</div><div class="rt"><b>' + escHtml(h.type) + '</b><small>' + escHtml(h.date) + '</small></div>' + pill + '</div>';
         }).join('');
       }
     }
@@ -373,7 +438,7 @@
   }
   // Slightly bigger, clearer gate toast (user 2026-12-12) + big notice card.
   function showGateMsg(id) {
-    showGateMsg(id);
+    showMsg(id, gateMessage(), false);
     var el = document.getElementById(id);
     if (el) el.classList.add('msg-big');
   }
@@ -432,6 +497,7 @@
     if (!wrap || !serverTasks) return;
     wrap.innerHTML = serverTasks.map(function (t) {
       var reward = '৳' + Number(t.reward || 0).toFixed(2);
+      t = Object.assign({}, t, { id: Number(t.id) || 0 });
       var msgId = 'dynMsg-' + t.id;
       if (t.kind === 'tg_channel') {
         var ch = t.channel_username || CFG.channelUsername || '@ProfitWayBDBot';
@@ -446,7 +512,7 @@
       if (t.kind === 'web_visit') {
         return '<div class="task-card" data-task-kind="web_visit" data-task-id="' + t.id + '">' +
           '<div class="th"><div class="ti">🌐</div>' +
-          '<div><b>' + escHtml(t.title) + '</b><small>পার্টনার সাইটে ৩০ সেকেন্ড থাকুন</small></div>' +
+          '<div><b>' + escHtml(t.title) + '</b><small>পার্টনার সাইটে ' + (Number(t.visit_seconds) > 0 ? Number(t.visit_seconds) : (Number(CFG.webVisitSeconds) || 60)) + ' সেকেন্ড থাকুন</small></div>' +
           '<div class="reward"><b>' + reward + '</b><small>প্রতি ভিজিট</small></div></div>' +
           '<button type="button" class="go-btn" data-task-action="visit" data-task-btn="' + t.id + '">ভিজিট করুন</button>' +
           '<button type="button" class="claim-btn ghost" style="width:100%;margin-top:8px;" data-task-action="verify-web" data-task-btn="' + t.id + '">Verify করুন</button>' +
@@ -458,6 +524,7 @@
         '<div class="reward"><b>' + reward + '</b><small>রিওয়ার্ড</small></div></div></div>';
     }).join('');
     applyTaskVisibility();
+    applyTaskRewardCopy();
   }
   var tasksLoading = false;
   function loadTasks() {
@@ -491,8 +558,8 @@
   // Maintenance mode: full-screen overlay blocks the whole UI.
   function showMaintenance(message, channelUsername) {
     var old = document.getElementById('maintenanceOverlay'); if (old) old.remove();
-    var ch = String(channelUsername || '@ProfitWayBDBot').replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, '');
-    var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var ch = String(channelUsername || '@ProfitWayBDBot').replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, '').replace(/[^A-Za-z0-9_]/g, '') || 'ProfitWayBDBot';
+    var esc = escHtml;
     var div = document.createElement('div');
     div.id = 'maintenanceOverlay';
     div.setAttribute('style', 'position:fixed;inset:0;z-index:99999;background:#1a0505;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;');
@@ -520,8 +587,15 @@
       if (st.withdraw_fee_percent != null) CFG.withdrawFeePercent = Number(st.withdraw_fee_percent);
       if (st.web_visit_seconds != null) CFG.webVisitSeconds = Number(st.web_visit_seconds);
       if (st.support_username) CFG.supportUsername = st.support_username;
+      if (st.missions_enabled != null) CFG.missionsEnabled = !!st.missions_enabled;
+      if (Array.isArray(CFG.missions)) {
+        var mb = { m10: st.mission_bonus_10, m50: st.mission_bonus_50, m100: st.mission_bonus_100 };
+        CFG.missions.forEach(function (m) { if (mb[m.key] != null) m.bonus = Number(mb[m.key]); });
+      }
+      if (st.channel_task_reward != null) CFG.channelTaskReward = Number(st.channel_task_reward);
+      if (st.web_visit_reward != null) CFG.webVisitReward = Number(st.web_visit_reward);
       if (st.channel_username) CFG.channelUsername = st.channel_username;
-      CFG.offerwallEnabled = !!st.offerwall_enabled; CFG.bannerEnabled=!!st.banner_enabled; CFG.bannerCode=st.banner_code||''; var en=document.getElementById('earnNotice'); if(en){ if(st.earn_notice){en.innerHTML=String(st.earn_notice).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>');en.style.display='';}else{en.style.display='none';} } renderBanner(); setTimeout(function(){ if (window.maybeShowOfferwall && CFG.offerwallEnabled) { /* silent bg init for claim recovery */ var cur=document.querySelector('.screen.active'); window.maybeShowOfferwall(); } }, 1500);
+      CFG.offerwallEnabled = !!st.offerwall_enabled; CFG.bannerEnabled=!!st.banner_enabled; CFG.bannerCode=st.banner_code||''; var en=document.getElementById('earnNotice'); if(en){ if(st.earn_notice){en.innerHTML=escHtml(st.earn_notice).replace(/\n/g,'<br>');en.style.display='';}else{en.style.display='none';} } renderBanner(); setTimeout(function(){ if (window.maybeShowOfferwall && CFG.offerwallEnabled) { /* silent bg init for claim recovery */ var cur=document.querySelector('.screen.active'); window.maybeShowOfferwall(); } }, 1500);
       if (st.offerwall_project_id) CFG.offerwallProjectId = st.offerwall_project_id;
       if (st.offerwall_max_reward != null) CFG.offerwallMaxReward = Number(st.offerwall_max_reward);
       if (st.offerwall_user_share_percent != null) CFG.offerwallUserSharePercent = Number(st.offerwall_user_share_percent);
@@ -546,13 +620,19 @@
     });
     var presets = document.getElementById('wdPresets');
     if (presets && CFG.withdrawPresets) {
-      presets.innerHTML = CFG.withdrawPresets.map(function (a, i) {
+      presets.innerHTML = CFG.withdrawPresets.map(Number).filter(isFinite).map(function (a, i) {
         return '<button type="button" class="preset' + (i === 0 ? ' selected' : '') + '" data-amount="' + a + '">৳' + a + '</button>';
       }).join('');
       bindPresets();
     }
     var support = document.getElementById('supportLine');
-    if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
+    if (support) support.textContent = supportUsername();
+    var supBtn = document.getElementById('supportContactBtn');
+    if (supBtn) supBtn.setAttribute('data-support-username', supportUsername().replace(/^@/, ''));
+    var supName = document.getElementById('supportContactName');
+    if (supName) supName.textContent = supportUsername() + ' · সরাসরি কথা বলুন';
+    applyMissionsVisibility();
+    applyTaskRewardCopy();
     var chName = document.getElementById('channelName');
     if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBDBot';
     var supCh = document.getElementById('supportChannelName');
@@ -584,7 +664,7 @@
       state.allowed = b.allowed !== false;
       if (typeof b.referral_count === 'number') state.refCount = b.referral_count;
       if (typeof b.referral_verified === 'number') state.refVerified = b.referral_verified;
-      if (Array.isArray(b.ref_milestones)) { var rm=document.getElementById('refMilestones'); if(rm){ var nextIdx=b.ref_milestones.findIndex(function(m){return !m.claimed;}); rm.innerHTML='<p class="mile-intro" style="font-size:12.5px;margin:0;">🏆 বন্ধু ১০০টি অ্যাড দেখলেই ভেরিফায়েড — ধাপ পূর্ণ হলেই বোনাস সরাসরি ব্যালেন্সে! 🎁</p>'+b.ref_milestones.map(function(m,idx){var cur=Math.min(state.refVerified,m.count);var pct=m.count?Math.round(cur/m.count*100):0;var isNext=idx===nextIdx;return '<div class="mile-row'+(isNext?' next':'')+'"><div class="mile-ic">'+(m.claimed?'✅':(idx===2?'👑':idx===1?'🚀':'🎯'))+'</div><div class="mile-txt"><b>ধাপ '+(idx+1)+': '+m.count+' জন ভেরিফায়েড = ৳'+m.bonus+' বোনাস</b><small>'+(m.claimed?'বোনাস পেয়ে গেছেন 🎉':cur+'/'+m.count+' সম্পন্ন — আর '+(m.count-cur)+' জন হলেই ৳'+m.bonus+'!')+'</small><div class="progress"><i style="width:'+(m.claimed?100:pct)+'%"></i></div></div>'+(isNext?'<span class="mile-badge">চলমান ধাপ</span>':'')+'</div>';}).join(''); } }
+      if (Array.isArray(b.ref_milestones)) { var rm=document.getElementById('refMilestones'); if(rm){ var nextIdx=b.ref_milestones.findIndex(function(m){return !m.claimed;}); rm.innerHTML='<p class="mile-intro" style="font-size:12.5px;margin:0;">🏆 বন্ধু ১০০টি অ্যাড দেখলেই ভেরিফায়েড — ধাপ পূর্ণ হলেই বোনাস সরাসরি ব্যালেন্সে! 🎁</p>'+b.ref_milestones.map(function(m,idx){m={count:Number(m.count)||0,bonus:Number(m.bonus)||0,claimed:!!m.claimed};var cur=Math.min(state.refVerified,m.count);var pct=m.count?Math.round(cur/m.count*100):0;var isNext=idx===nextIdx;return '<div class="mile-row'+(isNext?' next':'')+'"><div class="mile-ic">'+(m.claimed?'✅':(idx===2?'👑':idx===1?'🚀':'🎯'))+'</div><div class="mile-txt"><b>ধাপ '+(idx+1)+': '+m.count+' জন ভেরিফায়েড = ৳'+m.bonus+' বোনাস</b><small>'+(m.claimed?'বোনাস পেয়ে গেছেন 🎉':cur+'/'+m.count+' সম্পন্ন — আর '+(m.count-cur)+' জন হলেই ৳'+m.bonus+'!')+'</small><div class="progress"><i style="width:'+(m.claimed?100:pct)+'%"></i></div></div>'+(isNext?'<span class="mile-badge">চলমান ধাপ</span>':'')+'</div>';}).join(''); } }
       if (typeof b.referral_earned === 'number') state.refEarned = b.referral_earned;
       if (Array.isArray(b.checkins)) {
         state.checkins = b.checkins.map(function (d) { return new Date(d + 'T00:00:00Z').toDateString(); }).reverse();
@@ -616,12 +696,15 @@
   // ---- daily missions ----
   function missionRows(missions) {
     return missions.map(function (m) {
-      var done = m.adsToday || 0;
-      var pct = Math.min(100, Math.round((done / m.ads) * 100));
+      var done = Number(m.adsToday) || 0;
+      var ads = Number(m.ads) || 0;
+      var bonus = Number(m.bonus) || 0;
+      var key = String(m.key || '').replace(/[^A-Za-z0-9_-]/g, '');
+      var pct = ads ? Math.min(100, Math.round((done / ads) * 100)) : 0;
       var btn = m.claimed ? '<button type="button" class="go-btn" disabled>Claimed ✓</button>'
-        : m.done ? '<button type="button" class="go-btn" onclick="claimMission(\'' + m.key + '\')">Claim ৳' + m.bonus.toFixed(2) + '</button>'
-        : '<button type="button" class="go-btn" disabled>' + Math.max(0, m.ads - done) + 'টি অ্যাড বাকি</button>';
-      return '<div class="task-card"><div class="th"><div class="ti">🎯</div><div><b>' + m.label + '</b><small>আজ ' + m.ads + 'টি অ্যাড · বোনাস ৳' + m.bonus.toFixed(2) + '</small></div><div class="reward"><b>৳' + m.bonus.toFixed(2) + '</b><small>বোনাস</small></div></div><div class="progress"><i style="width:' + pct + '%"></i></div>' + btn + '</div>';
+        : m.done ? '<button type="button" class="go-btn" onclick="claimMission(\'' + escHtml(key) + '\')">Claim ৳' + bonus.toFixed(2) + '</button>'
+        : '<button type="button" class="go-btn" disabled>' + Math.max(0, ads - done) + 'টি অ্যাড বাকি</button>';
+      return '<div class="task-card"><div class="th"><div class="ti">🎯</div><div><b>' + escHtml(m.label) + '</b><small>আজ ' + ads + 'টি অ্যাড · বোনাস ৳' + bonus.toFixed(2) + '</small></div><div class="reward"><b>৳' + bonus.toFixed(2) + '</b><small>বোনাস</small></div></div><div class="progress"><i style="width:' + pct + '%"></i></div>' + btn + '</div>';
     }).join('');
   }
   window.loadMissions = function () {
@@ -638,14 +721,25 @@
       }));
       return;
     }
+    if (CFG.missionsEnabled === false) {
+      wrap.innerHTML = '<p class="muted">মিশন এখন বন্ধ আছে।</p>';
+      return;
+    }
     wrap.innerHTML = '<p class="muted">Loading missions…</p>';
     apiPost('/missions/status', {}).then(function (res) {
       var b = res.body || {};
       if (b.error === 'bd_not_allowed') { showGateMsg('missionMsg'); return; }
-      wrap.innerHTML = b.missions ? missionRows(b.missions.map(function (m) { m.adsToday = b.ads_today; return m; })) : '<p class="muted">মিশন এখন বন্ধ আছে।</p>';
+      if (b.enabled === false || !Array.isArray(b.missions) || !b.missions.length) {
+        CFG.missionsEnabled = false; applyMissionsVisibility();
+        wrap.innerHTML = '<p class="muted">মিশন এখন বন্ধ আছে।</p>';
+        return;
+      }
+      CFG.missionsEnabled = true; applyMissionsVisibility();
+      wrap.innerHTML = missionRows(b.missions.map(function (m) { m.adsToday = b.ads_today; return m; }));
     }).catch(function () { showMsg('missionMsg', '❌ Could not load missions (server unreachable).', false); });
   };
   window.claimMission = function (key) {
+    if (CFG.apiBase && CFG.missionsEnabled === false) { showMsg('missionMsg', 'মিশন এখন বন্ধ আছে।', false); return; }
     if (!CFG.apiBase) {
       // Demo mode: local claim, once per day.
       var m = (CFG.missions || []).find(function (x) { return x.key === key; });
@@ -667,7 +761,7 @@
         state.balance = b.balance;
         pushHistory('Mission bonus', b.bonus, 'Credited');
         save(); render(); loadMissions();
-        showMsg('missionMsg', '✅ Mission complete! ৳' + b.bonus.toFixed(2) + ' credited.', true);
+        showMsg('missionMsg', '✅ Mission complete! ৳' + (Number(b.bonus) || 0).toFixed(2) + ' credited.', true);
       } else {
         showMsg('missionMsg', '❌ ' + (b.error || 'Could not claim') + (b.duplicate ? ' — already claimed today.' : ''), false);
       }
@@ -680,7 +774,7 @@
     var body = document.getElementById('leaderboardBody'); if (!body) return;
     function emptyState(msg) {
       if (podium) podium.innerHTML = '';
-      body.innerHTML = '<div class="empty-state"><div style="font-size:34px;">🏆</div><b>এখনো কোনো অ্যাড হয়নি</b><small>' + msg + '</small></div>';
+      body.innerHTML = '<div class="empty-state"><div style="font-size:34px;">🏆</div><b>এখনো কোনো অ্যাড হয়নি</b><small>' + escHtml(msg) + '</small></div>';
     }
     if (!CFG.apiBase) {
       emptyState('সার্ভার কানেক্ট করলেই লাইভ সাপ্তাহিক বোর্ড দেখা যাবে।');
@@ -695,24 +789,23 @@
       var order = [top[1], top[0], top[2]].filter(function (x) { return !!x; });
       if (podium) {
         podium.innerHTML = order.map(function (row) {
-          var initial = (row.name || '?').charAt(0).toUpperCase();
-          var rank = row.rank;
-          return '<div class="pod"><div class="pav" style="background:' + (colors[rank] || '#94a3b8') + '">' + initial + '</div><b>' + (row.name || '—') + '</b><small>' + row.ads + ' অ্যাড</small><div class="bar" style="height:' + (heights[rank] || '60px') + ';background:' + (colors[rank] || '#94a3b8') + '">' + rank + '</div></div>';
+          var initial = String(row.name || '?').charAt(0).toUpperCase();
+          var rank = Number(row.rank) || 0;
+          return '<div class="pod"><div class="pav" style="background:' + (colors[rank] || '#94a3b8') + '">' + escHtml(initial) + '</div><b>' + escHtml(row.name || '—') + '</b><small>' + (Number(row.ads) || 0) + ' অ্যাড</small><div class="bar" style="height:' + (heights[rank] || '60px') + ';background:' + (colors[rank] || '#94a3b8') + '">' + rank + '</div></div>';
         }).join('');
       }
       body.innerHTML = d.board.map(function (row) {
-        var initial = (row.name || '?').charAt(0).toUpperCase();
         var self = row.is_self || row.self;
-        return '<div class="row-item"' + (self ? ' style="border-color:var(--brand);background:var(--brand-soft);"' : '') + '><div class="ri"><b>#' + row.rank + '</b></div><div class="rt"><b>' + row.name + (row.username ? ' <span style="color:#76707a;font-weight:400;">@' + row.username + '</span>' : '') + '</b><small>' + (row.country || '—') + ' · লেভেল ' + row.level + '</small></div><span class="amt2">' + row.ads + ' অ্যাড</span></div>';
+        return '<div class="row-item"' + (self ? ' style="border-color:var(--brand);background:var(--brand-soft);"' : '') + '><div class="ri"><b>#' + (Number(row.rank) || 0) + '</b></div><div class="rt"><b>' + escHtml(row.name || '—') + (row.username ? ' <span style="color:#76707a;font-weight:400;">@' + escHtml(String(row.username).replace(/^@/, '')) + '</span>' : '') + '</b><small>' + escHtml(row.country || '—') + ' · লেভেল ' + (Number(row.level) || 1) + '</small></div><span class="amt2">' + (Number(row.ads) || 0) + ' অ্যাড</span></div>';
       }).join('');
       var mr = document.getElementById('myRankCard');
       if (mr) {
-        var me = d.board.filter(function (r) { return Number(r.telegram_id) === Number(user().id); })[0];
+        var me = d.board.filter(function (r) { return r.is_self || r.self || (r.telegram_id != null && Number(r.telegram_id) === Number(user().id)); })[0];
         mr.innerHTML = me
-          ? '<div class="row-item" style="border-color:var(--brand);background:var(--brand-soft);margin-top:10px;"><div class="ri"><b>#' + me.rank + '</b></div><div class="rt"><b>আপনি</b><small>এই সপ্তাহে ' + me.ads + ' অ্যাড</small></div><span class="amt2">' + me.ads + ' অ্যাড</span></div>'
+          ? '<div class="row-item" style="border-color:var(--brand);background:var(--brand-soft);margin-top:10px;"><div class="ri"><b>#' + (Number(me.rank) || 0) + '</b></div><div class="rt"><b>আপনি</b><small>এই সপ্তাহে ' + (Number(me.ads) || 0) + ' অ্যাড</small></div><span class="amt2">' + (Number(me.ads) || 0) + ' অ্যাড</span></div>'
           : '<div class="row-item" style="margin-top:10px;"><div class="ri">🏆</div><div class="rt"><b>আপনি এখনো বোর্ডে নেই</b><small>অ্যাড দেখলেই সেরা ১০-এর তালিকায় উঠতে পারবেন।</small></div></div>';
       }
-      if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 এই সপ্তাহে সেরা ইউজারের জন্য ৳' + d.prize_amount + ' পুরস্কার আছে।', true);
+      if (d.prize_enabled) showMsg('leaderboardMsg', '🏆 এই সপ্তাহে সেরা ইউজারের জন্য ৳' + (Number(d.prize_amount) || 0).toFixed(2) + ' পুরস্কার আছে।', true);
     }).catch(function () { emptyState('লিডারবোর্ড লোড করা যায়নি।'); });
   };
 
@@ -802,17 +895,20 @@
     showMsg('offerwallMsg', '⏳ রিওয়ার্ড যাচাই হচ্ছে…', true);
     apiPost('/offerwall-reward', { reward_id: data.rewardId, amount: data.amount, hash: data.hash || '', description: data.description || '' }).then(function (res) {
       var b = res.body || {};
-      if (b.credited || b.pending || b.duplicate) owQueueRemove(data.rewardId);
+      var isPending = !b.credited && (b.pending || b.status === 'pending' || res.status === 202);
+      if (b.credited || isPending || b.duplicate) owQueueRemove(data.rewardId);
       if (b.credited) {
         state.balance = b.balance;
         pushHistory('OfferWall task', b.amount, 'Credited');
         save(); render();
         showMsg('offerwallMsg', '✅ OfferWall রিওয়ার্ড ৳' + Number(b.amount).toFixed(2) + ' ব্যালেন্সে যোগ হয়েছে!', true);
         try { offerwallSdk.confirmReward(data.rewardId, data.hash); } catch (e) { /* ignore */ }
-      } else if (b.pending) {
-        // Recorded, waiting for approval — do NOT confirm to Gigapub yet;
-        // after approval the next pending() drain confirms it.
-        showMsg('offerwallMsg', '⏳ কাজ জমা হয়েছে — যাচাই শেষে রিওয়ার্ড ব্যালেন্সে যোগ হবে।', true);
+      } else if (isPending) {
+        // Recorded, waiting for verification/approval — balance is NOT
+        // credited yet and Gigapub is NOT confirmed yet; after approval
+        // the next pending() drain confirms it.
+        var pendAmt = Number(b.amount != null ? b.amount : data.amount);
+        showMsg('offerwallMsg', '⏳ কাজ জমা হয়েছে' + (isFinite(pendAmt) && pendAmt > 0 ? ' (৳' + pendAmt.toFixed(2) + ')' : '') + ' — যাচাই/অনুমোদন শেষে রিওয়ার্ড ব্যালেন্সে যোগ হবে। এখনো ব্যালেন্সে যোগ হয়নি।', true);
       } else if (b.duplicate) {
         // Already credited earlier — confirm silently so Gigapub stops
         // re-sending it; no message (drain on page load must stay quiet).
@@ -960,7 +1056,9 @@
         addTodayEarned(-CFG.rewardPerAd);
         save(); render();
       }
-      apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd }).then(function (res) {
+      adTokenPromise.then(function (adToken) {
+      return apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd, ad_token: adToken });
+      }).then(function (res) {
         unlockAd();
         var j = res.body || {};
         if (j.credited) {
@@ -970,6 +1068,9 @@
           pushHistory('Ad reward', CFG.rewardPerAd, 'Credited');
           save(); render();
           showMsg(msgId, '🎉 রিওয়ার্ড যোগ হয়েছে! ৳' + CFG.rewardPerAd + ' credited. Balance: ৳' + fmt(state.balance), true);
+        } else if (j.pending || j.status === 'pending') {
+          rollback();
+          showMsg(msgId, '⏳ অ্যাড জমা হয়েছে — যাচাই শেষে রিওয়ার্ড ব্যালেন্সে যোগ হবে। এখনো যোগ হয়নি।', true);
         } else if (j.duplicate) {
           rollback();
           showMsg(msgId, '⚠️ This ad was already credited — no double reward.', false);
@@ -995,6 +1096,7 @@
       showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
     }
 
+    var adTokenPromise = CFG.apiBase ? apiPost('/ad-session', {}).then(function (r) { return (r.body && r.body.ad_token) || ''; }).catch(function () { return ''; }) : Promise.resolve('');
     if (typeof window.showGiga === 'function' && CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) {
       try {
         var p = window.showGiga();
@@ -1062,10 +1164,11 @@
       var j = res.body || {};
       if (j.credited) {
         if (typeof j.balance === 'number') state.balance = j.balance;
-        addTodayEarned(j.reward || 1);
-        pushHistory('Channel join task', j.reward || 1, 'Credited');
+        var tgReward = Number(j.reward) || Number(task && task.reward) || Number(CFG.channelTaskReward) || 0;
+        addTodayEarned(tgReward);
+        pushHistory('Channel join task', tgReward, 'Credited');
         save(); render();
-        showMsg(msgId, '✅ Verified — you joined the channel! ৳' + (j.reward || 1).toFixed(2) + ' credited.', true);
+        showMsg(msgId, '✅ Verified — you joined the channel! ৳' + tgReward.toFixed(2) + ' credited.', true);
         markTaskCompleted(j.task_id || (task && task.id), 'tg_channel');
       } else if (j.duplicate) {
         if (typeof j.balance === 'number') state.balance = j.balance;
@@ -1147,8 +1250,9 @@
       if (j.credited) {
         stopWebTimer(true);
         if (typeof j.balance === 'number') state.balance = j.balance;
-        addTodayEarned(j.reward || 0.3);
-        pushHistory('Web visit task', j.reward || 0.3, 'Credited');
+        var webReward = Number(j.reward) || Number(task && task.reward) || Number(CFG.webVisitReward) || 0;
+        addTodayEarned(webReward);
+        pushHistory('Web visit task', webReward, 'Credited');
         save(); render();
         markTaskCompleted(j.task_id || (task && task.id), 'web_visit');
       } else if (j.duplicate) {
@@ -1336,7 +1440,16 @@
     if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's (1-second wait)') : '';
   }, 1000);
   var support = document.getElementById('supportLine');
-  if (support) support.textContent = CFG.supportUsername || '@ProfitWayBD_Bot';
+  if (support) support.textContent = supportUsername();
+  var supBtn0 = document.getElementById('supportContactBtn');
+  if (supBtn0) supBtn0.addEventListener('click', function () {
+    var name = String(supBtn0.getAttribute('data-support-username') || 'Software_Service_Support').replace(/[^A-Za-z0-9_]/g, '');
+    var url = 'https://t.me/' + name;
+    if (window.Telegram && Telegram.WebApp && Telegram.WebApp.openTelegramLink) Telegram.WebApp.openTelegramLink(url);
+    else window.open(url, '_blank');
+  });
+  applyMissionsVisibility();
+  applyTaskRewardCopy();
   var chName = document.getElementById('channelName');
   if (chName) chName.textContent = CFG.channelUsername || '@ProfitWayBDBot';
   // Splash + onboarding (approved design) — first open only.
@@ -1386,7 +1499,7 @@
     '🎬 আজকের অ্যাড':"🎬 Today's Ads",'✨ আজকের আয়':"✨ Today's Earnings",
     '💸 উইথড্র করুন':'💸 Withdraw','ডেইলি বোনাস':'Daily Bonus','নিন':'Claim',
     'দ্রুত মেনু':'Quick Menu','প্রতি ভিডিও আয়':'Earn per video','TG টাস্ক':'TG Tasks',
-    'জয়েনে ৳1.00':'৳1.00 per join','ওয়েব ভিজিট':'Web Visit','ভিজিটে ৳0.30':'৳0.30 per visit',
+    'জয়েনে':'per join','ওয়েব ভিজিট':'Web Visit','ভিজিটে':'per visit',
     'লিডারবোর্ড':'Leaderboard','সেরা আয়কারী':'Top earners','রেফার':'Refer','৫% কমিশন':'5% commission',
     'উইথড্র':'Withdraw','মিনিমাম ৳100':'Minimum ৳100','কাজ শেষে বড় রিওয়ার্ড':'Big rewards for tasks',
     'সাপোর্ট':'Support','FAQ ও সাহায্য':'FAQ & help','সাম্প্রতিক লেনদেন':'Recent Transactions',
@@ -1397,14 +1510,15 @@
     '▶ বিজ্ঞাপন দেখুন':'▶ Watch Ad','ডেইলি চেক-ইন':'Daily Check-in',
     'প্রতিদিন লগইন করলেই বোনাস':'Bonus for daily login','আজকের বোনাস':"Today's bonus",
     'চেক-ইন করুন':'Check in','চ্যানেল/গ্রুপে জয়েন করুন':'Join channel/group','প্রতি জয়েন':'per join',
-    'টাস্ক দেখুন':'View tasks','পার্টনার সাইটে ৩০ সেকেন্ড থাকুন':'Stay 30 seconds on partner site',
+    'টাস্ক দেখুন':'View tasks','টেলিগ্রাম চ্যানেলে জয়েন করুন':'Join Telegram Channel',
     'প্রতি ভিজিট':'per visit','ভিজিট করুন':'Visit','ডেইলি মিশন':'Daily Missions',
     'অ্যাড দেখে মিশন শেষ করুন':'Complete missions by watching ads','দিনে সর্বোচ্চ':'Daily max',
     'মিশন দেখুন':'View missions','প্রতি অ্যাডে রিওয়ার্ড, ঘণ্টায় ও দিনে অ্যাডের লিমিট উপরে দেখানো হয়েছে।':'Per-ad reward and hourly/daily ad limits are shown above.',
     'টানা ৭ দিন এলেই বড় বোনাস':'Big bonus for 7 days in a row','বর্তমান স্ট্রিক':'Current streak',
     'এই সপ্তাহে পেয়েছেন':'Earned this week','একদিন মিস করলে স্ট্রিক আবার দিন ১ থেকে শুরু হবে।':'Miss a day and the streak restarts from day 1.',
     'আজকের চেক-ইন করুন':"Do today's check-in",
-    'আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ ৳3.50 বাড়তি।':'Watch ads today to finish missions. Bonus is verified by the server from your real ad count — once a day. Up to ৳3.50 extra daily.',
+    'আজ অ্যাড দেখে মিশন শেষ করুন। বোনাস সার্ভার থেকে আপনার আসল অ্যাড সংখ্যা দেখে যাচাই হয় — দিনে একবার করে। দিনে সর্বোচ্চ':'Watch ads today to finish missions. Bonus is verified by the server from your real ad count — once a day. Up to',
+    'বাড়তি।':'extra daily.',
     'সপ্তাহের সেরা আয়কারী':'Top earners of the week','সপ্তাহের সেরা ১০ জন (অ্যাড সংখ্যা অনুযায়ী)।':'Top 10 of the week (by ad count).',
     'টাস্ক':'Tasks','জয়েন ও ভিজিট করে আয় করুন':'Earn by joining & visiting',
     'জয়েন করুন':'Join','Verify করুন':'Verify',
@@ -1476,7 +1590,7 @@
     "বিজ্ঞাপনদাতা যাচাই করলে রিওয়ার্ড সরাসরি আপনার ব্যালেন্সে যোগ হবে।":"Once the advertiser verifies, the reward goes straight to your balance.",
     "💡 অফারে যত টাকা লেখা আছে,":"💡 The exact amount written on the offer,",
     "ঠিক তত টাকাই":"that exact amount",
-    "সরাসরি আপনার ব্যালেন্সে যাবে — কাজ শেষ হলেই অটোমেটিক যোগ হবে, অপেক্ষা লাগবে না!":"goes directly to your balance — added automatically when you finish, no waiting!",
+    "কাজ শেষ করে যাচাই/অনুমোদন হলেই আপনার ব্যালেন্সে যোগ হবে — যাচাই পর্যন্ত রিওয়ার্ড pending থাকতে পারে।":"is added to your balance once the finished task is verified/approved — the reward may stay pending until then.",
     "আপনার রেফার করা বন্ধু ১০০টি অ্যাড দেখার পর থেকে তার আয়ের ৫% আপনি পাবেন। ১০০ অ্যাডের আগে কোনো রেফারেল কমিশন নেই।":"After your referred friend watches 100 ads, you earn 5% of their earnings. No referral commission before 100 ads.",
     "ভেরিফায়েড রেফার বাড়লেই বাড়তি বোনাস সরাসরি ব্যালেন্সে! 🎁":"Extra bonus straight to your balance as verified referrals grow! 🎁",
     "আপনার বন্ধু যত আয় করবে, তার":"Whatever your friend earns,",
@@ -1488,9 +1602,9 @@
     "🌐 ভাষা / Language":"🌐 Language / ভাষা",
     "বাংলা":"Bangla",
     "এক Telegram ID-তে এক অ্যাকাউন্ট · ফোন লগইন শীঘ্রই আসছে · VPN ব্যবহার করা যায়":"One account per Telegram ID · Phone login coming soon · VPN allowed",
-    "প্রশ্ন বা সমস্যা হলে আমরা আছি — চ্যানেলে আপডেট, বটে সরাসরি মেসেজ।":"Questions or problems? We are here — updates on the channel, direct messages via the bot.",
+    "প্রশ্ন বা সমস্যা হলে আমরা আছি — চ্যানেলে আপডেট, সাপোর্টে সরাসরি মেসেজ।":"Questions or problems? We are here — updates on the channel, direct messages to Support.",
     "@ProfitWayBDBot · আপডেট ও ঘোষণা":"@ProfitWayBDBot · Updates & announcements",
-    "@ProfitWayBD_Bot · সরাসরি কথা বলুন":"@ProfitWayBD_Bot · Chat directly",
+    "@Software_Service_Support · সরাসরি কথা বলুন":"@Software_Service_Support · Chat directly",
     "ব্যালেন্স ৳100 হলেই বিকাশ/নগদ/রকেট/Binance-এ রিকোয়েস্ট পাঠাতে পারবেন। অনুমোদনের পর সরাসরি পেমেন্ট যায়। অ্যাড, টাস্ক, চেক-ইন আর রেফার কমিশন — সব মিলিয়ে ব্যালেন্স দ্রুত বাড়ে! 🚀":"Once your balance reaches ৳100, request a payout to bKash/Nagad/Rocket/Binance. Payment is sent directly after approval. Ads, tasks, check-ins and referral commission — together your balance grows fast! 🚀",
     "বন্ধু ১০০টা অ্যাড দেখলেই ভেরিফায়েড — তারপর থেকে তার প্রতিদিনের আয়ের":"Your friend is verified after 100 ads — from then on, of their daily earnings",
     "আপনার! ১০ জন সক্রিয় বন্ধু থাকলে প্রতিদিন আনুমানিক ৳৫০–৳১০০, ১০০ জন থাকলে প্রতিদিন প্রায় ৳৫০০–৳১,০০০ পর্যন্ত বাড়তি আয় হতে পারে। যত বেশি রেফার, তত বেশি আয়! 👑":"is yours! With 10 active friends, about ৳50–৳100/day extra; with 100, up to roughly ৳500–৳1,000/day. More referrals, more income! 👑",
@@ -1501,11 +1615,15 @@
     "করুন, জয়েন সম্পূর্ণ হলে অ্যাপে ফিরে":"the channel, then come back to the app and tap",
     "চাপুন — রিওয়ার্ড সাথে সাথে! জয়েন না করে Verify চাপলে বা চ্যানেল ছেড়ে গেলে ফেইল হবে।":"— reward instantly! Verifying without joining, or leaving the channel, will fail.",
     "অবশ্যই! VPN ব্যবহার সম্পূর্ণ অনুমোদিত। বাংলাদেশ থেকে ব্যবহার করলে VPN চালু করে বিদেশি সার্ভার সিলেক্ট করুন। নির্দিষ্ট দেশের সার্ভার ব্যবহারের নির্দেশনা থাকলে সেটাই অনুসরণ করুন — তাহলেই সব টাস্ক ও রিওয়ার্ড ঠিকমতো কাজ করবে। ✅":"Of course! VPN use is fully allowed. From Bangladesh, turn on a VPN and select a foreign server. If a specific country is instructed, follow that — then all tasks and rewards work properly. ✅",
-    "প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন, মিশন বোনাস নিন, আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈":"Check in daily, finish all tasks, claim mission bonuses, and refer friends — referral commission is the biggest income source! Grow your team a little every day and income grows by itself. 📈",
+    "প্রতিদিন চেক-ইন করুন, সব টাস্ক শেষ করুন":"Check in daily, finish all tasks",
+    ", মিশন বোনাস নিন":", claim mission bonuses",
+    ", আর বন্ধুদের রেফার করুন — রেফার কমিশনই সবচেয়ে বড় আয়ের উৎস! প্রতিদিন একটু একটু করে টিম বড় করুন, আয় নিজে নিজেই বাড়বে। 📈":", and refer friends — referral commission is the biggest income source! Grow your team a little every day and income grows by itself. 📈",
     "এটাই সবচেয়ে বড় আয়ের জায়গা! 🎯 OfferWall-এ গেম খেলা, অ্যাপ ইন্সটল, সার্ভে পূরণের মতো সহজ অফার থাকে — একটা অফার শেষ করলেই আনুমানিক":"This is the biggest earning spot! 🎯 OfferWall has easy offers like games, app installs and surveys — finish one offer for roughly",
     "৳৫০ থেকে ৳৫০০+":"৳50 to ৳500+",
     "পর্যন্ত রিওয়ার্ড পেতে পারেন! বড় অফারে আরও বেশি। প্রতিদিন নতুন অফার আসে, তাই রোজ একবার ঢুঁ মেরে দেখুন — সুযোগ হাতছাড়া করবেন না! 🔥":"in rewards! Bigger offers pay more. New offers arrive daily, so check once a day — do not miss out! 🔥",
-    "সব সোর্স মিলিয়ে হিসাবটা দারুণ! অ্যাড দেখা, ওয়েব ভিজিট, TG টাস্ক, চেক-ইন, মিশন বোনাস, OfferWall আর রেফার কমিশন — সক্রিয় ইউজাররা প্রতিদিন আনুমানিক":"All sources together add up beautifully! Ads, web visits, TG tasks, check-ins, mission bonuses, OfferWall and referral commission — active users can earn roughly",
+    "সব সোর্স মিলিয়ে হিসাবটা দারুণ! অ্যাড দেখা, ওয়েব ভিজিট, TG টাস্ক, চেক-ইন":"All sources together add up beautifully! Ads, web visits, TG tasks, check-ins",
+    ", মিশন বোনাস":", mission bonuses",
+    ", OfferWall আর রেফার কমিশন — সক্রিয় ইউজাররা প্রতিদিন আনুমানিক":", OfferWall and referral commission — active users can earn roughly",
     "৳১০০–৳৫০০+":"৳100–৳500+",
     "পর্যন্ত আয় করতে পারেন। যত বেশি সোর্স ব্যবহার করবেন, আয় তত বাড়বে! 💸":"per day. The more sources you use, the more you earn! 💸",
     "হ্যাঁ! এটাই রেফারের মজা — আপনার রেফার করা বন্ধুরা যখনই আয় করবে, তাদের আয়ের":"Yes! That is the magic of referrals — whenever your referred friends earn, of their earnings",
@@ -1582,6 +1700,8 @@
     [" সম্পন্ন — আর ", " done — only "],
     [" জন হলেই ৳", " more for ৳"],
     ["টি অ্যাড বাকি", " ads left"],
+    ["পার্টনার সাইটে ", "Stay "],
+    [" সেকেন্ড থাকুন", " seconds on the partner site"],
     ["আজ ", "Today "],
     ["টি অ্যাড · বোনাস ৳", " ads · bonus ৳"],
     ["মিশন সম্পূর্ণ! ৳", "Mission complete! ৳"],
