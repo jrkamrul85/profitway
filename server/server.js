@@ -93,9 +93,19 @@ const AD_MIN_WATCH_MS = Math.max(1000, Number(process.env.AD_MIN_WATCH_MS || 500
 const AD_REQUIRE_SESSION_TOKEN = process.env.AD_REQUIRE_SESSION_TOKEN === '1';
 const GIGAPUB_BOT_OFFERWALL_URL = process.env.GIGAPUB_BOT_OFFERWALL_URL || ('https://wall.giga.pub/app/' + GIGAPUB_BOT_ID);
 
+// PRODUCTION-32 (2026-12-29) #16: every outbound call gets a timeout so a
+// hung Telegram/Supabase request can never hang a user request forever.
+function fetchWithTimeout(url, opts, ms) {
+  const o = Object.assign({}, opts || {});
+  if (!o.signal && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+    o.signal = AbortSignal.timeout(ms || 8000);
+  }
+  return fetch(url, o);
+}
 const supabase = createClient(
   process.env.SUPABASE_URL || 'https://placeholder.supabase.co',
-  process.env.SUPABASE_SERVICE_KEY || 'placeholder-service-key'
+  process.env.SUPABASE_SERVICE_KEY || 'placeholder-service-key',
+  { global: { fetch: (url, opts) => fetchWithTimeout(url, opts, 10000) } }
 );
 
 const app = express();
@@ -115,6 +125,43 @@ app.use((req, res, next) => {
 // the whole x-forwarded-for chain, so any client could spoof its IP/country
 // by sending its own x-forwarded-for header.
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+// PRODUCTION-32 (2026-12-29) #9/#15/#20: generous per-IP rate limit (carrier
+// NAT means many real users share one IP, so the ceiling is high; it only
+// stops abuse loops), structured JSON logs for slow/failed requests, and an
+// in-memory p95 ring buffer surfaced on /health. Zero-cost, no Redis.
+const pwRate = new Map(); // ip -> { start, count }
+const pwDurations = []; // last 500 request durations (ms)
+function pwP95() {
+  if (!pwDurations.length) return null;
+  const sorted = pwDurations.slice().sort((a, b) => a - b);
+  return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]);
+}
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  const started = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - started;
+    pwDurations.push(ms);
+    if (pwDurations.length > 500) pwDurations.shift();
+    if (res.statusCode >= 500 || ms >= 1500) {
+      console.log(JSON.stringify({ t: new Date().toISOString(), lvl: res.statusCode >= 500 ? 'error' : 'warn', msg: 'http', method: req.method, path: req.path, status: res.statusCode, ms }));
+    }
+  });
+  if (req.path === '/ping' || req.path === '/health') return next();
+  const ip = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
+  const now = Date.now();
+  let bucket = pwRate.get(ip);
+  if (!bucket || now - bucket.start >= 60000) { bucket = { start: now, count: 0 }; pwRate.set(ip, bucket); }
+  bucket.count++;
+  if (pwRate.size > 10000) pwRate.clear();
+  res.setHeader('X-RateLimit-Limit', '900');
+  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, 900 - bucket.count)));
+  if (bucket.count > 900) return res.status(429).json({ ok: false, error: 'too many requests — slow down' });
+  next();
+});
 
 // ---- Telegram initData validation (HMAC-SHA256, per Telegram docs) ----
 // No demo/bypass mode: auth checks always run (removed 2026-12-16 audit).
@@ -378,7 +425,7 @@ app.post('/admin/login/request', async (req, res) => {
   adminLoginCodes = adminLoginCodes.filter(c => c.exp > now).slice(-2);
   adminLoginCodes.push({ hash: crypto.createHash('sha256').update(code + ':' + BOT_TOKEN).digest('hex'), exp: now + 5*60*1000, attempts: 0, lastRequest: now });
   try {
-    const r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+    const r = await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: ADMIN_ID, text: '🔐 ProfitWay Admin লগইন কোড: ' + code + '\n\n৫ মিনিটের মধ্যে অ্যাডমিন পেজে বসান। আপনি না চাইলে ignore করুন।' })
     });
@@ -412,7 +459,7 @@ async function tgGetChatMember(chatId, userId) {
   if (!BOT_TOKEN) return { ok: false, status: 'error', detail: 'BOT_TOKEN not configured' };
   try {
     const url = 'https://api.telegram.org/bot' + BOT_TOKEN + '/getChatMember?chat_id=' + encodeURIComponent(chatId) + '&user_id=' + encodeURIComponent(userId);
-    const r = await fetch(url);
+    const r = await fetchWithTimeout(url, {}, 8000);
     const j = await r.json();
     if (!j.ok) return { ok: false, status: 'error', detail: j.description || 'getChatMember failed' };
     return { ok: true, status: j.result && j.result.status };
@@ -566,12 +613,12 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-code-fix-2026-12-28-2', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'production-32-2026-12-29-1', time: new Date().toISOString(), uptime_s: Math.round(process.uptime()), p95_ms: pwP95(), p95_samples: pwDurations.length }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
   try {
-    const r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/getMe');
+    const r = await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/getMe', {}, 8000);
     const j = await r.json();
     res.json({ ok: !!j.ok, username: j.ok ? j.result.username : null, error: j.ok ? null : (j.description || 'unknown') });
   } catch (e) {
@@ -1609,13 +1656,14 @@ app.get('/admin/offerwall', async (req, res) => {
   const aErr = adminAuth(req);
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
+  const offset = Math.min(100000, Math.max(0, parseInt(req.query.offset, 10) || 0));
   let q = await supabase.from('offerwall_rewards')
     .select('id, telegram_id, reward_id, amount, raw_amount, user_share_percent, provider, status, description, created_at')
-    .order('created_at', { ascending: false }).limit(limit);
+    .order('created_at', { ascending: false }).range(offset, offset + limit - 1);
   if (q.error && /column|schema cache/i.test(q.error.message || '')) {
     q = await supabase.from('offerwall_rewards')
       .select('id, telegram_id, reward_id, amount, provider, status, created_at')
-      .order('created_at', { ascending: false }).limit(limit);
+      .order('created_at', { ascending: false }).range(offset, offset + limit - 1);
   }
   if (q.error) return res.status(500).json({ error: q.error.message });
   const rows = q.data || [];
@@ -1732,10 +1780,13 @@ app.get('/admin/users', async (req, res) => {
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const q = String(req.query.search || '').trim();
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
-  let query = supabase.from('users').select('telegram_id, name, username, country, balance, total_ads, banned, created_at').order('created_at', { ascending: false }).limit(limit);
+  const offset = Math.min(100000, Math.max(0, parseInt(req.query.offset, 10) || 0));
+  let query = supabase.from('users').select('telegram_id, name, username, country, balance, total_ads, banned, created_at').order('created_at', { ascending: false }).range(offset, offset + limit - 1);
   if (q) {
     if (/^\d+$/.test(q)) query = query.eq('telegram_id', Number(q));
-    else query = query.or('name.ilike.%' + q + '%,username.ilike.%' + q + '%');
+    // PRODUCTION-32 #12: strip PostgREST filter syntax from search text so it
+    // can never break out of the ilike pattern.
+    else { const safe = q.replace(/[,()*%\\]/g, ' ').trim(); if (safe) query = query.or('name.ilike.%' + safe + '%,username.ilike.%' + safe + '%'); }
   }
   const { data, error } = await query;
   if (error) return res.status(500).json({ error: error.message });
@@ -1772,7 +1823,8 @@ app.get('/admin/withdrawals', async (req, res) => {
   if (aErr) return res.status(aErr.status).json({ error: aErr.error });
   const status = String(req.query.status || '');
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
-  let query = supabase.from('withdrawals').select('*').order('created_at', { ascending: false }).limit(limit);
+  const offset = Math.min(100000, Math.max(0, parseInt(req.query.offset, 10) || 0));
+  let query = supabase.from('withdrawals').select('*').order('created_at', { ascending: false }).range(offset, offset + limit - 1);
   if (status) query = query.eq('status', status);
   const { data, error } = await query;
   if (error) return res.status(500).json({ error: error.message });
@@ -1796,9 +1848,11 @@ app.post('/history', async (req, res) => {
   if (!telegram_id) return res.status(400).json({ error: 'telegram_id required' });
   const authErr = initDataError(req, telegram_id);
   if (authErr) return res.status(authErr.status).json({ error: authErr.error });
+  const limit = Math.min(100, Math.max(1, parseInt((req.body || {}).limit, 10) || 50));
+  const offset = Math.min(10000, Math.max(0, parseInt((req.body || {}).offset, 10) || 0));
   const rows = [];
   async function pull(table, map) {
-    const { data } = await supabase.from(table).select('*').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(50);
+    const { data } = await supabase.from(table).select('*').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(limit + offset);
     for (const r of data || []) { const m = map(r); if (m) rows.push(m); }
   }
   await pull('ad_events', r => ({ type: 'Ad reward', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }));
@@ -1809,7 +1863,7 @@ app.post('/history', async (req, res) => {
   await pull('offerwall_rewards', r => ({ type: 'OfferWall task', amount: Number(r.amount || 0), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
   await pull('transactions', r => r.kind === 'offerwall' ? null : ({ type: r.label || 'Transaction', amount: Number(r.amount || 0), status: r.status || '', date: r.created_at }));
   rows.sort((a, b) => new Date(b.date) - new Date(a.date));
-  return res.json({ history: rows.slice(0, 50) });
+  return res.json({ history: rows.slice(offset, offset + limit), limit, offset });
 });
 
 app.get('/admin/history', async (req, res) => {
@@ -1818,9 +1872,10 @@ app.get('/admin/history', async (req, res) => {
   const tid = req.query.telegram_id ? Number(req.query.telegram_id) : null;
   const type = String(req.query.type || '');
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const offset = Math.min(10000, Math.max(0, parseInt(req.query.offset, 10) || 0));
   const rows = [];
   async function pull(table, map) {
-    let q = supabase.from(table).select('*').order('created_at', { ascending: false }).limit(limit);
+    let q = supabase.from(table).select('*').order('created_at', { ascending: false }).limit(limit + offset);
     if (tid) q = q.eq('telegram_id', tid);
     const { data } = await q;
     for (const r of data || []) rows.push(map(r));
@@ -1841,7 +1896,7 @@ app.get('/admin/history', async (req, res) => {
     rows.forEach(r => { if (!r.country && byId[r.telegram_id]) { r.country = byId[r.telegram_id]; r.country_source = 'user_fallback'; } });
   }
   rows.sort((a, b) => new Date(b.date) - new Date(a.date));
-  return res.json({ history: rows.slice(0, limit) });
+  return res.json({ history: rows.slice(offset, offset + limit), limit, offset });
 });
 // Notices: list + create (the Mini App home notice reads the latest active one).
 app.get('/admin/notices', async (req, res) => {
@@ -1966,9 +2021,9 @@ async function tgBroadcastOne(chatId, text, image, replyMarkup) {
       if (text) form.append('caption', text.slice(0, 1024));
       if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
       form.append('photo', new Blob([image.buffer], { type: image.mime }), 'broadcast.' + image.ext);
-      r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
+      r = await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form }, 20000);
     } else {
-      r = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+      r = await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096), reply_markup: replyMarkup || undefined })
@@ -2105,7 +2160,7 @@ app.post('/telegram-webhook', async (req, res) => {
     if (command === '/start' || command === '/offers') {
       const settings = await getSettings();
       if (settings.maintenance_mode) {
-        await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+        await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2118,7 +2173,7 @@ app.post('/telegram-webhook', async (req, res) => {
       }
     }
     if (command === '/offers') {
-      await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+      await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2158,7 +2213,7 @@ app.post('/telegram-webhook', async (req, res) => {
     form.append('photo', new Blob([Buffer.from(require('./welcome-banner.js'), 'base64')], { type: 'image/jpeg' }), 'welcome.jpg');
     form.append('caption', caption); form.append('parse_mode', 'HTML');
     form.append('reply_markup', JSON.stringify({ inline_keyboard: [[{ text: '🚀 Open ProfitWay', web_app: { url: appUrl } }], [{ text: '🎯 Open Offers', web_app: { url: GIGAPUB_BOT_OFFERWALL_URL } }, { text: '📢 আমাদের চ্যানেল', url: 'https://t.me/ProfitWayBDBot' }]] }));
-    await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form });
+    await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendPhoto', { method: 'POST', body: form }, 20000);
   } catch (e) { console.error('webhook', e.message); }
 });
 

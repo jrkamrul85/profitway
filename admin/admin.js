@@ -111,6 +111,13 @@
   var usersShown = 25, histShown = 25; // Laravel-style "show more" paging
   window.moreUsers = function () { usersShown += 25; renderUsers(); };
   window.moreHistory = function () { histShown += 25; renderHistory(); };
+  // PRODUCTION-32 (2026-12-29) #7: debounce admin search typing (150ms) so
+  // every keystroke does not re-render the whole table.
+  var pwDebounceTimers = {};
+  window.pwDebounced = function (key, fnName) {
+    clearTimeout(pwDebounceTimers[key]);
+    pwDebounceTimers[key] = setTimeout(function () { if (window[fnName]) window[fnName](); }, 150);
+  };
   var wdFilter = 'all'; // withdrawal list filter: all | pending | approved | rejected
   var wdMethod = 'all'; // withdrawal method filter: all | bkash | nagad | rocket | recharge | binance
   window.setWdFilter = function (f) {
