@@ -16,6 +16,11 @@
  *   POST /offerwall-reward — Gigapub OfferWall reward, idempotent + capped
  *   GET|POST /postback     — Gigapub Bot Offerwall (9708) postback,
  *                            sha1-hash verified, idempotent + capped
+ *   GET /gigapub/miniapp-postback — Gigapub Mini App (6309) rewarded-ad
+ *                            S2S postback, shared-token verified,
+ *                            transaction_id dedupe, never double-credits
+ *   GET /admin/gigapub-stats — Publisher Statistics API (eCPM/income),
+ *                            admin-only, graceful when key not set
  *   ADMIN (all initData-verified, only ADMIN_TELEGRAM_ID):
  *   GET  /admin/dashboard, /admin/users, /admin/withdrawals, /admin/history,
  *        /admin/notices, /admin/tasks
@@ -84,6 +89,18 @@ const GIGAPUB_BOT_ID = process.env.GIGAPUB_BOT_ID || '9708';
 const GIGAPUB_SECRET_KEY = process.env.GIGAPUB_SECRET_KEY || '';
 const GIGAPUB_MINIAPP_SECRET = process.env.GIGAPUB_MINIAPP_SECRET_KEY || process.env.GIGAPUB_OFFERWALL_SECRET || '';
 const GIGAPUB_MINIAPP_PROJECT_ID = process.env.GIGAPUB_PROJECT_ID || '6309';
+// GIGAPUB TOOLS (2026-12-29, Kamrul screenshots): Developer -> Tools in the
+// Publisher cabinet. (a) Mini Apps Postback (S2S) for Pikzo #6309 sends a
+// GET with {user_id} {transaction_id} {show_tag} when a rewarded ad
+// finishes — NO hash/signature macro exists, so the URL Kamrul pastes
+// carries our own shared token (?key=...) and the server requires the
+// same value in GIGAPUB_POSTBACK_TOKEN (Render env, Kamrul sets both —
+// the token never travels through chat/repo). (b) Publisher Statistics
+// API: Bearer key + x-partner-id headers; key lives ONLY in Render env
+// GIGAPUB_STATS_API_KEY (Kamrul pastes it there from the panel).
+const GIGAPUB_POSTBACK_TOKEN = process.env.GIGAPUB_POSTBACK_TOKEN || '';
+const GIGAPUB_STATS_API_KEY = process.env.GIGAPUB_STATS_API_KEY || '';
+const GIGAPUB_PARTNER_ID = process.env.GIGAPUB_PARTNER_ID || '1216';
 // Telegram webhook secret (setWebhook secret_token). When set, every
 // /telegram-webhook call must carry it in x-telegram-bot-api-secret-token.
 const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
@@ -132,6 +149,9 @@ app.disable('x-powered-by');
 // in-memory p95 ring buffer surfaced on /health. Zero-cost, no Redis.
 const pwRate = new Map(); // ip -> { start, count }
 const pwDurations = []; // last 500 request durations (ms)
+function pwLog(lvl, msg, fields) {
+  console.log(JSON.stringify(Object.assign({ t: new Date().toISOString(), lvl, msg }, fields || {})));
+}
 function pwP95() {
   if (!pwDurations.length) return null;
   const sorted = pwDurations.slice().sort((a, b) => a - b);
@@ -366,7 +386,7 @@ function verifyAdToken(token, telegramId) {
     const now = Date.now();
     for (const [k, exp] of usedAdNonces) if (exp < now) usedAdNonces.delete(k);
   }
-  return { ok: true };
+  return { ok: true, iat: Number(j.iat || 0) };
 }
 
 
@@ -613,7 +633,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'production-32-2026-12-29-1', time: new Date().toISOString(), uptime_s: Math.round(process.uptime()), p95_ms: pwP95(), p95_samples: pwDurations.length }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-tools-2026-12-29-1', time: new Date().toISOString(), uptime_s: Math.round(process.uptime()), p95_ms: pwP95(), p95_samples: pwDurations.length }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1058,6 +1078,29 @@ app.get('/settings', async (req, res) => {
   return res.json({ settings: out });
 });
 
+// Referral commission on a credited ad — ONE implementation shared by
+// the client claim (/ad-reward) and the Gigapub S2S postback credit, so
+// the two paths can never drift. 5% to referrer ONLY after this user
+// reaches referral_verify_ads total ads.
+async function payReferralCommission(user, credit, newTotal, settings) {
+  const wantRef = !!(user.referred_by && newTotal >= settings.referral_verify_ads);
+  if (!wantRef) return;
+  const ref = await supabase.from('referrals').select('*').eq('referred_id', user.telegram_id).single();
+  if (ref.data) {
+    const commission = Math.round(credit * Number(settings.referral_percent) / 100 * 10000) / 10000;
+    await adjustBalance(user.referred_by, commission, { decimals: 4, referralDelta: commission });
+    for (let i = 0; i < 5; i++) {
+      const cur = await supabase.from('referrals').select('commission_earned').eq('id', ref.data.id).single();
+      if (!cur.data) break;
+      const upd = await supabase.from('referrals')
+        .update({ verified: true, referred_ads: newTotal, commission_earned: Math.round((Number(cur.data.commission_earned || 0) + commission) * 10000) / 10000 })
+        .eq('id', ref.data.id).eq('commission_earned', cur.data.commission_earned).select('id');
+      if (upd.data && upd.data.length) break;
+    }
+  }
+  try { await checkRefMilestones(user.referred_by, settings); } catch (e) {}
+}
+
 // ---- 2. Ad reward (idempotent, limits enforced) ----
 // POST /ad-session { telegram_id, initData } -> { ad_token } issued when
 // the ad STARTS (see verifyAdToken). Client sends it back on /ad-reward.
@@ -1095,9 +1138,9 @@ app.post('/ad-reward', async (req, res) => {
   const [existing, user, h, d, lastAd] = await Promise.all([
     supabase.from('ad_events').select('id').eq('reward_id', reward_id).single(),
     getOrCreateUser(telegram_id, null, req),
-    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', hourAgo),
-    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayAgo),
-    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(1)
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', hourAgo),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dayAgo),
+    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).eq('status', 'credited').order('created_at', { ascending: false }).limit(1)
   ]);
   // Idempotency: same reward_id twice = no double credit.
   if (existing.data) return res.json({ credited: false, duplicate: true });
@@ -1106,9 +1149,25 @@ app.post('/ad-reward', async (req, res) => {
   // Country gate: foreign-only while bd_allowed is OFF.
   if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
   if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  let adTokenIat = 0;
   if (ad_token || AD_REQUIRE_SESSION_TOKEN) {
     const tok = verifyAdToken(ad_token, telegram_id);
     if (!tok.ok) return res.status(429).json({ credited: false, error: tok.error, retry_after_ms: tok.retry_after_ms || null });
+    adTokenIat = tok.iat || 0;
+  }
+  // GIGAPUB TOOLS (2026-12-29): if the S2S postback already credited THIS
+  // ad (postback row created after this ad-session token was issued, or
+  // within 90s for tokenless legacy claims), the client claim is a
+  // duplicate — never pay the same ad twice across the two paths.
+  const pbCredit = await supabase.from('ad_events').select('created_at')
+    .eq('telegram_id', telegram_id).eq('status', 'credited')
+    .like('reward_id', 'giga6309:%')
+    .order('created_at', { ascending: false }).limit(1);
+  if (pbCredit.data && pbCredit.data.length) {
+    const pbAt = new Date(pbCredit.data[0].created_at).getTime();
+    if ((adTokenIat && pbAt >= adTokenIat) || (!adTokenIat && Date.now() - pbAt < 90000)) {
+      return res.json({ credited: false, duplicate: true, verified_by_postback: true });
+    }
   }
   // Server-side minimum elapsed between credited ads (was 1s — an API
   // script could claim the hourly limit in under a minute).
@@ -1132,23 +1191,7 @@ app.post('/ad-reward', async (req, res) => {
   const adj = await adjustBalance(telegram_id, credit, { totalAdsDelta: 1, touchLastSeen: true });
   if (!adj.ok) { console.error('ad-reward balance failed', telegram_id, reward_id, adj.error); return res.status(500).json({ credited: false, error: adj.error }); }
   const newTotal = adj.total_ads != null ? adj.total_ads : (user.total_ads || 0) + 1;
-  // Referral: 5% to referrer ONLY after this user reaches 100 total ads.
-  const wantRef = !!(user.referred_by && newTotal >= settings.referral_verify_ads);
-  const ref = wantRef ? await supabase.from('referrals').select('*').eq('referred_id', telegram_id).single() : { data: null };
-  if (wantRef && ref.data) {
-    const commission = Math.round(credit * Number(settings.referral_percent) / 100 * 10000) / 10000;
-    await adjustBalance(user.referred_by, commission, { decimals: 4, referralDelta: commission });
-    // Conditional update so concurrent commissions cannot lose each other.
-    for (let i = 0; i < 5; i++) {
-      const cur = await supabase.from('referrals').select('commission_earned').eq('id', ref.data.id).single();
-      if (!cur.data) break;
-      const upd = await supabase.from('referrals')
-        .update({ verified: true, referred_ads: newTotal, commission_earned: Math.round((Number(cur.data.commission_earned || 0) + commission) * 10000) / 10000 })
-        .eq('id', ref.data.id).eq('commission_earned', cur.data.commission_earned).select('id');
-      if (upd.data && upd.data.length) break;
-    }
-  }
-  if (wantRef) { try { await checkRefMilestones(user.referred_by, settings); } catch(e){} }
+  await payReferralCommission(user, credit, newTotal, settings);
   return res.json({ credited: true, balance: adj.balance, total_ads: newTotal });
 });
 
@@ -1256,8 +1299,8 @@ app.post('/me', async (req, res) => {
   const checkinRows = await supabase.from('checkins').select('checkin_date, day_number').eq('telegram_id', telegram_id).order('checkin_date', { ascending: false }).limit(7);
   const level = settings.levels_enabled ? levelFor(user.total_ads || 0) : LEVEL_THRESHOLDS[0];
   const [adsTodayQ, adsHourQ] = await Promise.all([
-    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dhakaDayStart()),
-    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dhakaHourStart())
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dhakaDayStart()),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dhakaHourStart())
   ]);
   return res.json({
     telegram_id: user.telegram_id, name: user.name, username: user.username,
@@ -1317,7 +1360,7 @@ app.post('/missions/status', async (req, res) => {
   const settings = await getSettings();
   if (!settings.missions_enabled) return res.json({ enabled: false, missions: [] });
   const dayStart = utcDayStart();
-  const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayStart);
+  const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dayStart);
   const adsToday = count || 0;
   const today = dhakaDateString();
   const claimed = await supabase.from('mission_claims').select('mission_key').eq('telegram_id', telegram_id).eq('claim_date', today);
@@ -1349,7 +1392,7 @@ app.post('/missions/claim', async (req, res) => {
   if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
   // Server-verified: count THIS user's completed ads today from ad_events.
   const dayStart = utcDayStart();
-  const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).gte('created_at', dayStart);
+  const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dayStart);
   if ((count || 0) < mission.ads) return res.status(400).json({ credited: false, error: 'mission not complete yet', ads_today: count || 0 });
   // Idempotency: unique (telegram_id, mission_key, claim_date) — a second
   // claim the same day fails on the constraint instead of double-paying.
@@ -1369,7 +1412,7 @@ app.get('/leaderboard', async (req, res) => {
   const settings = await getSettings();
   if (!settings.leaderboard_enabled) return res.json({ enabled: false, board: [] });
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
-  const { data, error } = await supabase.from('ad_events').select('telegram_id').gte('created_at', weekAgo).limit(50000);
+  const { data, error } = await supabase.from('ad_events').select('telegram_id').eq('status', 'credited').gte('created_at', weekAgo).limit(50000);
   if (error) return res.status(500).json({ error: error.message });
   const counts = {};
   for (const row of data || []) counts[row.telegram_id] = (counts[row.telegram_id] || 0) + 1;
@@ -1647,6 +1690,212 @@ async function gigapubPostbackHandler(req, res) {
 app.get('/postback', gigapubPostbackHandler);
 app.post('/postback', gigapubPostbackHandler);
 
+// ---- 7c. Gigapub Mini App rewarded-ad postback (Pikzo #6309, S2S) ----
+// GET /gigapub/miniapp-postback?user_id={user_id}&transaction_id={transaction_id}&show_tag={show_tag}&key=<shared token>
+// Developer -> Tools -> Mini Apps Postback (S2S), Kamrul screenshot
+// 2026-12-29. Gigapub sends this GET when a rewarded ad finishes; the
+// only macros are {user_id} {transaction_id} {show_tag} — there is NO
+// hash/signature, so authenticity comes from our own shared token in
+// the URL (key=...), checked timing-safe against GIGAPUB_POSTBACK_TOKEN
+// (Render env). Kamrul sets the SAME token in Render and in the URL he
+// pastes into Gigapub; it never travels through chat or the repo.
+// Gigapub guidance from the panel: dedupe by {transaction_id}; config
+// changes take up to 1h; error rate above 30% auto-pauses delivery for
+// 10 minutes — so every well-formed authenticated call answers 200
+// (credited, duplicate, pending and test alike); only malformed input
+// (400) and a wrong token (403) are errors, which real Gigapub traffic
+// with the correct URL never triggers.
+// CREDIT RULES (same as /ad-reward, never double):
+//  - amount always from admin settings (reward_per_ad), never the call;
+//  - transaction_id dedupe via ad_events.reward_id 'giga6309:<tx>'
+//    (unique constraint = race-safe);
+//  - if the client claim already credited this ad (any client-path
+//    credit in the last 10 minutes), the postback is recorded as
+//    status 'verified' amount 0 — proof of completion, no second pay;
+//  - otherwise (client claim missed/failed) the postback itself
+//    credits, subject to maintenance, gigapub_enabled, ban, stored-
+//    country BD gate, hourly/daily limits and the minimum interval;
+//    blocked/limit cases are recorded 'verified_pending' for admin
+//    review (visible in Admin History) instead of being dropped, and
+//    a later Gigapub retry can still credit them once unblocked;
+//  - unknown user (incl. the panel's test user) = 200, no row, no
+//    user created, no balance touched.
+// NOTE: req IP is Gigapub's server, never the user's — no country or
+// device checks from it; stored user country only, like /postback.
+function gigapubPostbackTokenOk(given) {
+  if (!GIGAPUB_POSTBACK_TOKEN || !given) return false;
+  const a = crypto.createHash('sha256').update(String(given)).digest();
+  const b = crypto.createHash('sha256').update(GIGAPUB_POSTBACK_TOKEN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+async function gigapubMiniAppPostbackHandler(req, res) {
+  const q = req.query || {};
+  const userId = q.user_id != null ? String(q.user_id) : '';
+  const txId = q.transaction_id != null ? String(q.transaction_id) : '';
+  const showTag = q.show_tag != null ? String(q.show_tag) : '';
+  if (!/^\d{5,15}$/.test(userId) || !/^[A-Za-z0-9._:-]{1,128}$/.test(txId) ||
+      (showTag && !/^[A-Za-z0-9._:-]{1,64}$/.test(showTag))) {
+    pwLog('warn', 'gigapub_postback_malformed', { user_id: userId.slice(0, 20), tx: txId.slice(0, 40) });
+    return res.status(400).json({ ok: false, error: 'bad request' });
+  }
+  if (!GIGAPUB_POSTBACK_TOKEN) {
+    // Not configured yet: answer 200 so Gigapub's error rate never
+    // pauses delivery; nothing is recorded or credited. Kamrul's
+    // setup order (Render env first, then Gigapub Save + test) means
+    // real traffic should never see this state.
+    pwLog('warn', 'gigapub_postback_not_configured', { user_id: userId, tx: txId });
+    return res.json({ ok: false, configured: false, credited: false });
+  }
+  if (!gigapubPostbackTokenOk(q.key)) {
+    pwLog('warn', 'gigapub_postback_auth_failed', { user_id: userId, tx: txId });
+    return res.status(403).json({ ok: false, error: 'forbidden' });
+  }
+  // Panel "Send Test Postback" values (user 123456789 / tx_test_001):
+  // acknowledge, never create a user or touch a balance.
+  if (userId === '123456789' || /^tx_test/i.test(txId)) {
+    pwLog('info', 'gigapub_postback_test', { user_id: userId, tx: txId, show_tag: showTag });
+    return res.json({ ok: true, test: true, credited: false });
+  }
+  const telegram_id = Number(userId);
+  const settings = await getSettings();
+  const userQ = await supabase.from('users').select('*').eq('telegram_id', telegram_id).single();
+  const user = userQ.data;
+  if (!user) {
+    pwLog('warn', 'gigapub_postback_unknown_user', { user_id: userId, tx: txId });
+    return res.json({ ok: true, credited: false, reason: 'unknown_user' });
+  }
+  const rewardId = 'giga6309:' + txId;
+  const credit = Math.round(Number(settings.reward_per_ad) * 100) / 100;
+  const existing = await supabase.from('ad_events')
+    .select('id, status, amount').eq('reward_id', rewardId).single();
+  if (existing.data && existing.data.status !== 'verified_pending') {
+    pwLog('info', 'gigapub_postback_duplicate', { user_id: userId, tx: txId, status: existing.data.status });
+    return res.json({ ok: true, credited: false, duplicate: true });
+  }
+  // Same gates as /ad-reward (stored country only — see NOTE above).
+  let blocked = null;
+  if (settings.maintenance_mode) blocked = 'maintenance';
+  else if (settings.gigapub_enabled === false) blocked = 'ads_disabled';
+  else if (user.banned) blocked = 'banned';
+  else if (!settings.bd_allowed && user.country === 'BD') blocked = 'bd_not_allowed';
+  const [h, d, lastAd, lastClient] = await Promise.all([
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dhakaHourStart()),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dhakaDayStart()),
+    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).eq('status', 'credited').order('created_at', { ascending: false }).limit(1),
+    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).eq('status', 'credited')
+      .not('reward_id', 'like', 'giga6309:%').order('created_at', { ascending: false }).limit(1)
+  ]);
+  if (!blocked && (h.count || 0) >= settings.hourly_limit) blocked = 'hourly_limit';
+  if (!blocked && (d.count || 0) >= settings.daily_limit) blocked = 'daily_limit';
+  const minInterval = Math.max(AD_MIN_INTERVAL_MS, Number(settings.ad_cooldown_seconds || 0) * 1000);
+  const lastAt = lastAd.data && lastAd.data.length ? new Date(lastAd.data[0].created_at).getTime() : 0;
+  if (!blocked && lastAt && Date.now() - lastAt < minInterval) blocked = 'too_fast';
+  // Client claim already paid this ad -> verified proof, no second pay.
+  const lastClientAt = lastClient.data && lastClient.data.length ? new Date(lastClient.data[0].created_at).getTime() : 0;
+  const alreadyPaidByClient = !existing.data && lastClientAt && (Date.now() - lastClientAt < 10 * 60 * 1000);
+  async function record(status, amount) {
+    if (existing.data) {
+      const upd = await supabase.from('ad_events')
+        .update({ status, amount }).eq('id', existing.data.id).eq('status', 'verified_pending').select('id');
+      if (upd.error) return { error: upd.error };
+      if (!upd.data || !upd.data.length) return { duplicate: true };
+      return {};
+    }
+    const ins = await insertEvent('ad_events',
+      { telegram_id, reward_id: rewardId, amount, provider: 'gigapub_postback', status }, null, user);
+    if (ins.error && isUniqueViolation(ins.error)) return { duplicate: true };
+    return ins;
+  }
+  if (alreadyPaidByClient) {
+    const r = await record('verified', 0);
+    if (r.error) { pwLog('error', 'gigapub_postback_record_failed', { user_id: userId, tx: txId, error: r.error.message }); return res.status(500).json({ ok: false, error: 'record failed' }); }
+    pwLog('info', 'gigapub_postback_verified_client_paid', { user_id: userId, tx: txId, show_tag: showTag });
+    return res.json({ ok: true, credited: false, verified: true, duplicate: !!r.duplicate });
+  }
+  if (blocked) {
+    const r = await record('verified_pending', credit);
+    if (r.error) { pwLog('error', 'gigapub_postback_record_failed', { user_id: userId, tx: txId, error: r.error.message }); return res.status(500).json({ ok: false, error: 'record failed' }); }
+    pwLog('info', 'gigapub_postback_pending', { user_id: userId, tx: txId, reason: blocked, show_tag: showTag });
+    return res.json({ ok: true, credited: false, pending: true, reason: blocked });
+  }
+  const r = await record('credited', credit);
+  if (r.duplicate) return res.json({ ok: true, credited: false, duplicate: true });
+  if (r.error) { pwLog('error', 'gigapub_postback_record_failed', { user_id: userId, tx: txId, error: r.error.message }); return res.status(500).json({ ok: false, error: 'record failed' }); }
+  const adj = await adjustBalance(telegram_id, credit, { totalAdsDelta: 1, touchLastSeen: true });
+  if (!adj.ok) {
+    // Roll back to pending + 500 so Gigapub retries and the retry path
+    // above credits it — never a 'credited' row with no balance change.
+    await supabase.from('ad_events').update({ status: 'verified_pending' }).eq('reward_id', rewardId);
+    pwLog('error', 'gigapub_postback_balance_failed', { user_id: userId, tx: txId, error: adj.error });
+    return res.status(500).json({ ok: false, error: 'credit failed' });
+  }
+  const newTotal = adj.total_ads != null ? adj.total_ads : (user.total_ads || 0) + 1;
+  await payReferralCommission(user, credit, newTotal, settings);
+  pwLog('info', 'gigapub_postback_credited', { user_id: userId, tx: txId, amount: credit, show_tag: showTag });
+  return res.json({ ok: true, credited: true, amount: credit });
+}
+app.get('/gigapub/miniapp-postback', gigapubMiniAppPostbackHandler);
+
+// ---- 7d. Gigapub Publisher Statistics API (Developer -> Tools) ----
+// POST https://stat-api.gigapub.tech/v1/statistic with Bearer key +
+// x-partner-id (docs.giga.pub/statistics-api.html, checked 2026-12-29).
+// Mini App rows: impressions, clicks, income (USD), cpm (USD) — the
+// Mini App API has NO requests/fill_rate (those exist only on the
+// Website API), so fill rate is honestly reported as null here.
+// Admin-only; key from Render env GIGAPUB_STATS_API_KEY (Kamrul pastes
+// it there, never chat/repo). Absent key = graceful configured:false.
+// 10-minute in-memory cache (rate limit is 60 req/min per partner).
+let gigapubStatsCache = null; // { at, days, data }
+function gigapubStatsConfigured() { return !!GIGAPUB_STATS_API_KEY; }
+app.get('/admin/gigapub-stats', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  if (!gigapubStatsConfigured()) {
+    return res.json({ ok: false, configured: false, error: 'GIGAPUB_STATS_API_KEY not set in Render env' });
+  }
+  const days = Math.min(31, Math.max(1, parseInt(req.query.days, 10) || 7));
+  if (gigapubStatsCache && gigapubStatsCache.days === days && Date.now() - gigapubStatsCache.at < 10 * 60 * 1000) {
+    return res.json(Object.assign({ cached: true }, gigapubStatsCache.data));
+  }
+  const end = new Date();
+  const start = new Date(Date.now() - (days - 1) * 86400000);
+  const iso = d => d.toISOString().slice(0, 10); // UTC dates per docs
+  try {
+    const r = await fetchWithTimeout('https://stat-api.gigapub.tech/v1/statistic', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + GIGAPUB_STATS_API_KEY,
+        'x-partner-id': String(GIGAPUB_PARTNER_ID),
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        start_date: iso(start), end_date: iso(end), group_by: 'date',
+        filters: { project_id: [Number(GIGAPUB_MINIAPP_PROJECT_ID) || 6309] }
+      })
+    }, 15000);
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || j.status !== 'ok') {
+      pwLog('error', 'gigapub_stats_failed', { status: r.status });
+      return res.status(502).json({ ok: false, configured: true, error: 'Gigapub statistics request failed (' + r.status + ')' });
+    }
+    const rows = (j.data && j.data.rows) || [];
+    const totals = rows.reduce((a, x) => ({
+      impressions: a.impressions + Number(x.impressions || 0),
+      clicks: a.clicks + Number(x.clicks || 0),
+      income_usd: Math.round((a.income_usd + Number(x.income || 0)) * 1000) / 1000
+    }), { impressions: 0, clicks: 0, income_usd: 0 });
+    totals.cpm_usd = totals.impressions ? Math.round(totals.income_usd / totals.impressions * 1000 * 1000) / 1000 : 0;
+    totals.fill_rate = null; // not provided by the Mini App Statistics API
+    const data = { ok: true, configured: true, project_id: Number(GIGAPUB_MINIAPP_PROJECT_ID) || 6309,
+      days, start_date: iso(start), end_date: iso(end), rows, totals };
+    gigapubStatsCache = { at: Date.now(), days, data };
+    return res.json(data);
+  } catch (e) {
+    pwLog('error', 'gigapub_stats_failed', { error: String(e && e.message || e) });
+    return res.status(502).json({ ok: false, configured: true, error: 'Gigapub statistics unreachable' });
+  }
+});
+
 
 // ---- Admin OfferWall approvals (manual approval section) ----
 // GET /admin/offerwall -> conversions + stats. Approve credits the user
@@ -1733,7 +1982,7 @@ app.get('/admin/dashboard', async (req, res) => {
   const [users, pending, ads, allUsers, pendRows, paidRows, refCount] = await Promise.all([
     supabase.from('users').select('telegram_id', { count: 'exact', head: true }),
     supabase.from('withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-    supabase.from('ad_events').select('id', { count: 'exact', head: true }).gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString()),
+    supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('status', 'credited').gte('created_at', new Date(Date.now() - 24 * 3600 * 1000).toISOString()),
     supabase.from('users').select('balance, total_ads, country, referral_earned').limit(10000),
     supabase.from('withdrawals').select('amount').eq('status', 'pending').limit(10000),
     supabase.from('withdrawals').select('amount').in('status', ['approved', 'paid']).limit(10000),
@@ -1855,7 +2104,7 @@ app.post('/history', async (req, res) => {
     const { data } = await supabase.from(table).select('*').eq('telegram_id', telegram_id).order('created_at', { ascending: false }).limit(limit + offset);
     for (const r of data || []) { const m = map(r); if (m) rows.push(m); }
   }
-  await pull('ad_events', r => ({ type: 'Ad reward', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }));
+  await pull('ad_events', r => (!r.status || r.status === 'credited') ? ({ type: 'Ad reward', amount: Number(r.amount || 0), status: 'Credited', date: r.created_at }) : null);
   await pull('checkins', r => ({ type: 'Check-in', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('mission_claims', r => ({ type: 'Mission bonus', amount: Number(r.reward || 0), status: 'Credited', date: r.created_at }));
   await pull('withdrawals', r => ({ type: 'Withdraw ' + (r.method || ''), amount: -Math.abs(Number(r.amount || 0)), status: r.status || 'pending', date: r.created_at, country: r.country || null, country_source: r.country_source || null }));
@@ -2235,3 +2484,5 @@ module.exports.verifyAdToken = verifyAdToken;
 module.exports.makeAdToken = makeAdToken;
 module.exports.verifyMiniAppOfferHash = verifyMiniAppOfferHash;
 module.exports.clientIp = clientIp;
+module.exports.gigapubPostbackTokenOk = gigapubPostbackTokenOk;
+module.exports.gigapubStatsConfigured = gigapubStatsConfigured;

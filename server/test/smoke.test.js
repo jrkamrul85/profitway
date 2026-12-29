@@ -8,6 +8,8 @@ process.env.SUPABASE_URL = 'https://placeholder.supabase.co';
 process.env.SUPABASE_SERVICE_KEY = 'placeholder-service-key';
 process.env.TELEGRAM_BOT_TOKEN = '';
 process.env.ADMIN_TELEGRAM_ID = '5058201527';
+process.env.GIGAPUB_POSTBACK_TOKEN = 'test-postback-token-not-real';
+// GIGAPUB_STATS_API_KEY deliberately unset: stats must degrade gracefully.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const app = require('../server.js');
@@ -29,7 +31,7 @@ test('GET /health reports version + p95 fields', async () => {
   const r = await fetch(base + '/health');
   const j = await r.json();
   assert.strictEqual(j.ok, true);
-  assert.match(j.version, /production-32/);
+  assert.match(j.version, /gigapub-tools/);
   assert.ok('p95_ms' in j && 'p95_samples' in j && 'uptime_s' in j);
 });
 
@@ -64,4 +66,28 @@ test('history refuses missing telegram_id', async () => {
 test('verifyInitData rejects garbage', () => {
   assert.strictEqual(app.verifyInitData('user=%7B%7D&hash=deadbeef'), false);
   assert.strictEqual(app.verifyInitData(''), false);
+});
+
+test('gigapub miniapp postback: malformed = 400, wrong token = 403', async () => {
+  let r = await fetch(base + '/gigapub/miniapp-postback?user_id=abc&transaction_id=x');
+  assert.strictEqual(r.status, 400);
+  r = await fetch(base + '/gigapub/miniapp-postback?user_id=123456789&transaction_id=tx_test_001&show_tag=level_complete&key=wrong');
+  assert.strictEqual(r.status, 403);
+});
+
+test('gigapub miniapp postback: panel test values = 200, no credit', async () => {
+  const r = await fetch(base + '/gigapub/miniapp-postback?user_id=123456789&transaction_id=tx_test_001&show_tag=level_complete&key=test-postback-token-not-real');
+  assert.strictEqual(r.status, 200);
+  const j = await r.json();
+  assert.strictEqual(j.ok, true);
+  assert.strictEqual(j.test, true);
+  assert.strictEqual(j.credited, false);
+});
+
+test('gigapub stats: admin-only, unconfigured key degrades gracefully', async () => {
+  const r = await fetch(base + '/admin/gigapub-stats');
+  assert.strictEqual(r.status, 401);
+  assert.strictEqual(app.gigapubStatsConfigured(), false);
+  assert.strictEqual(app.gigapubPostbackTokenOk('test-postback-token-not-real'), true);
+  assert.strictEqual(app.gigapubPostbackTokenOk('nope'), false);
 });
