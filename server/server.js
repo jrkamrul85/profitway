@@ -21,6 +21,11 @@
  *                            transaction_id dedupe, never double-credits
  *   GET /admin/gigapub-stats — Publisher Statistics API (eCPM/income),
  *                            admin-only, graceful when key not set
+ *   GET /admin/analysis — read-only admin analysis JSON (health/users/
+ *                            ads/balance/withdrawals/OfferWall/referrals/
+ *                            Gigapub/p95/errors), adminAuth only
+ *   Bot /admin | /stats | /analysis — same summary in Bangla, ONLY
+ *                            ADMIN_TELEGRAM_ID in private chat, else silent
  *   ADMIN (all initData-verified, only ADMIN_TELEGRAM_ID):
  *   GET  /admin/dashboard, /admin/users, /admin/withdrawals, /admin/history,
  *        /admin/notices, /admin/tasks
@@ -149,6 +154,8 @@ app.disable('x-powered-by');
 // in-memory p95 ring buffer surfaced on /health. Zero-cost, no Redis.
 const pwRate = new Map(); // ip -> { start, count }
 const pwDurations = []; // last 500 request durations (ms)
+const pwErrors = []; // last 50 5xx {t,method,path,status} — admin analysis only, no bodies/secrets
+let pwErrorTotal = 0;
 function pwLog(lvl, msg, fields) {
   console.log(JSON.stringify(Object.assign({ t: new Date().toISOString(), lvl, msg }, fields || {})));
 }
@@ -166,6 +173,7 @@ app.use((req, res, next) => {
     const ms = Date.now() - started;
     pwDurations.push(ms);
     if (pwDurations.length > 500) pwDurations.shift();
+    if (res.statusCode >= 500) { pwErrorTotal++; pwErrors.push({ t: new Date().toISOString(), method: req.method, path: req.path, status: res.statusCode }); if (pwErrors.length > 50) pwErrors.shift(); }
     if (res.statusCode >= 500 || ms >= 1500) {
       console.log(JSON.stringify({ t: new Date().toISOString(), lvl: res.statusCode >= 500 ? 'error' : 'warn', msg: 'http', method: req.method, path: req.path, status: res.statusCode, ms }));
     }
@@ -633,7 +641,7 @@ function missionDefs(settings) {
 }
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
-app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'gigapub-tools-2026-12-29-1', time: new Date().toISOString(), uptime_s: Math.round(process.uptime()), p95_ms: pwP95(), p95_samples: pwDurations.length }));
+app.get('/health', (req, res) => res.json({ ok: true, app: 'ProfitWay', version: 'admin-analysis-2026-12-29-1', time: new Date().toISOString(), uptime_s: Math.round(process.uptime()), p95_ms: pwP95(), p95_samples: pwDurations.length }));
 // Diagnostic: does the configured bot token actually work with Telegram?
 // Reports only ok + bot username, never the token.
 app.get('/health/bot', async (req, res) => {
@@ -1847,15 +1855,13 @@ app.get('/gigapub/miniapp-postback', gigapubMiniAppPostbackHandler);
 // 10-minute in-memory cache (rate limit is 60 req/min per partner).
 let gigapubStatsCache = null; // { at, days, data }
 function gigapubStatsConfigured() { return !!GIGAPUB_STATS_API_KEY; }
-app.get('/admin/gigapub-stats', async (req, res) => {
-  const aErr = adminAuth(req);
-  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+async function fetchGigapubStats(daysRaw) {
   if (!gigapubStatsConfigured()) {
-    return res.json({ ok: false, configured: false, error: 'GIGAPUB_STATS_API_KEY not set in Render env' });
+    return { ok: false, configured: false, error: 'GIGAPUB_STATS_API_KEY not set in Render env' };
   }
-  const days = Math.min(31, Math.max(1, parseInt(req.query.days, 10) || 7));
+  const days = Math.min(31, Math.max(1, parseInt(daysRaw, 10) || 7));
   if (gigapubStatsCache && gigapubStatsCache.days === days && Date.now() - gigapubStatsCache.at < 10 * 60 * 1000) {
-    return res.json(Object.assign({ cached: true }, gigapubStatsCache.data));
+    return Object.assign({ cached: true }, gigapubStatsCache.data);
   }
   const end = new Date();
   const start = new Date(Date.now() - (days - 1) * 86400000);
@@ -1876,7 +1882,7 @@ app.get('/admin/gigapub-stats', async (req, res) => {
     const j = await r.json().catch(() => null);
     if (!r.ok || !j || j.status !== 'ok') {
       pwLog('error', 'gigapub_stats_failed', { status: r.status });
-      return res.status(502).json({ ok: false, configured: true, error: 'Gigapub statistics request failed (' + r.status + ')' });
+      return { ok: false, configured: true, error: 'Gigapub statistics request failed (' + r.status + ')' };
     }
     const rows = (j.data && j.data.rows) || [];
     const totals = rows.reduce((a, x) => ({
@@ -1889,13 +1895,130 @@ app.get('/admin/gigapub-stats', async (req, res) => {
     const data = { ok: true, configured: true, project_id: Number(GIGAPUB_MINIAPP_PROJECT_ID) || 6309,
       days, start_date: iso(start), end_date: iso(end), rows, totals };
     gigapubStatsCache = { at: Date.now(), days, data };
-    return res.json(data);
+    return data;
   } catch (e) {
     pwLog('error', 'gigapub_stats_failed', { error: String(e && e.message || e) });
-    return res.status(502).json({ ok: false, configured: true, error: 'Gigapub statistics unreachable' });
+    return { ok: false, configured: true, error: 'Gigapub statistics unreachable' };
   }
+}
+app.get('/admin/gigapub-stats', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  const data = await fetchGigapubStats(req.query.days);
+  if (!data.ok && data.configured) return res.status(502).json(data);
+  return res.json(data);
 });
 
+
+// ---- Admin analysis (Kamrul, 2026-12-29) — READ-ONLY ----
+// One summary for Kamrul (bot /admin in Bangla) and KIRO (GET
+// /admin/analysis JSON via existing adminAuth: 6-digit-code session or
+// admin initData). No writes anywhere: no balance/settings/data change,
+// maintenance untouched. A failed sub-query lands in `warnings`, the
+// rest still answers. Gigapub absent key = configured:false, not error.
+const PW_VERSION = 'admin-analysis-2026-12-29-1';
+function r2(n) { return Math.round(Number(n || 0) * 100) / 100; }
+async function buildAnalysis() {
+  const warnings = [];
+  const dayStart = dhakaDayStart();
+  const q = async (name, promise) => {
+    try { const r = await promise; if (r && r.error) warnings.push(name + ': ' + r.error.message); return r || {}; }
+    catch (e) { warnings.push(name + ': ' + String(e && e.message || e)); return {}; }
+  };
+  const [raw, usersC, activeC, newC, adsToday, balances, pendW, pendO, refs, gigapub] = await Promise.all([
+    getRawSettings().catch(e => { warnings.push('settings: ' + String(e && e.message || e)); return Object.assign({}, SETTINGS_DEFAULTS); }),
+    q('users_total', supabase.from('users').select('telegram_id', { count: 'exact', head: true })),
+    q('active_today', supabase.from('users').select('telegram_id', { count: 'exact', head: true }).gte('last_seen_at', dayStart)),
+    q('new_today', supabase.from('users').select('telegram_id', { count: 'exact', head: true }).gte('created_at', dayStart)),
+    q('ads_today', supabase.from('ad_events').select('telegram_id, amount').eq('status', 'credited').gte('created_at', dayStart).limit(50000)),
+    q('balances', supabase.from('users').select('balance, total_ads, referral_earned').limit(10000)),
+    q('withdrawals_pending', supabase.from('withdrawals').select('amount').eq('status', 'pending').limit(10000)),
+    q('offerwall_pending', supabase.from('offerwall_rewards').select('amount').eq('status', 'pending').limit(10000)),
+    q('referrals', supabase.from('referrals').select('verified, commission_earned').limit(10000)),
+    fetchGigapubStats(7).catch(e => ({ ok: false, configured: gigapubStatsConfigured(), error: String(e && e.message || e) }))
+  ]);
+  const eff = effectiveSettings(raw);
+  const adRows = adsToday.data || [];
+  const balRows = balances.data || [];
+  const refRows = refs.data || [];
+  const minWithdraw = Number(eff.min_withdraw || 100);
+  return {
+    ok: true, read_only: true, version: PW_VERSION,
+    generated_at: new Date().toISOString(), dhaka_date: dhakaDateString(),
+    health: { uptime_s: Math.round(process.uptime()), p95_ms: pwP95(), p95_samples: pwDurations.length,
+      errors_5xx_total: pwErrorTotal, recent_errors: pwErrors.slice(-10) },
+    status: { maintenance_effective: !!eff.maintenance_effective, maintenance_manual: !!eff.maintenance_manual,
+      work_window_open: !!eff.work_window_open, work_hours: eff.work_hours || '10:00-18:00 Asia/Dhaka',
+      work_override_until: raw.work_override_until || null, bd_allowed: !!eff.bd_allowed,
+      reward_per_ad: Number(eff.reward_per_ad || 0), hourly_limit: Number(eff.hourly_limit || 0),
+      daily_limit: Number(eff.daily_limit || 0), min_withdraw: minWithdraw,
+      offerwall_enabled: !!eff.offerwall_enabled, offerwall_manual_approval: !!eff.offerwall_manual_approval,
+      missions_enabled: !!eff.missions_enabled },
+    users: { total: usersC.count || 0, active_today: activeC.count || 0, new_today: newC.count || 0,
+      ad_active_today: new Set(adRows.map(r => r.telegram_id)).size },
+    ads_today: { credited_count: adRows.length, credited_amount_bdt: r2(adRows.reduce((a, r) => a + Number(r.amount || 0), 0)),
+      total_ads_all_time: balRows.reduce((a, u) => a + Number(u.total_ads || 0), 0) },
+    balance_liability: { total_balance_bdt: r2(balRows.reduce((a, u) => a + Number(u.balance || 0), 0)),
+      users_at_or_above_min_withdraw: balRows.filter(u => Number(u.balance || 0) >= minWithdraw).length },
+    withdrawals: { pending_count: (pendW.data || []).length,
+      pending_amount_bdt: r2((pendW.data || []).reduce((a, w) => a + Number(w.amount || 0), 0)) },
+    offerwall: { pending_count: (pendO.data || []).length,
+      pending_amount_bdt: r2((pendO.data || []).reduce((a, w) => a + Number(w.amount || 0), 0)) },
+    referrals: { total: refRows.length, verified: refRows.filter(r => r.verified).length,
+      commission_earned_bdt: r2(refRows.reduce((a, r) => a + Number(r.commission_earned || 0), 0)),
+      referral_earned_total_bdt: r2(balRows.reduce((a, u) => a + Number(u.referral_earned || 0), 0)) },
+    gigapub: gigapub && gigapub.ok
+      ? { configured: true, ok: true, days: gigapub.days, cached: !!gigapub.cached, totals: gigapub.totals }
+      : { configured: !!(gigapub && gigapub.configured), ok: false,
+          note: gigapub && gigapub.configured ? (gigapub.error || 'Gigapub stats failed')
+            : 'GIGAPUB_STATS_API_KEY Render env-এ নেই — Kamrul বসালে CPM/income আসবে' },
+    warnings
+  };
+}
+function formatAnalysisBangla(a) {
+  const yn = b => b ? 'হ্যাঁ ✅' : 'না ❌';
+  const g = a.gigapub || {};
+  const gigapubLine = g.ok && g.totals
+    ? '📡 Gigapub (' + g.days + ' দিন): impression ' + g.totals.impressions + ', click ' + g.totals.clicks +
+      ', income $' + g.totals.income_usd + ', CPM $' + g.totals.cpm_usd
+    : '📡 Gigapub: ' + (g.note || 'stats পাওয়া যায়নি');
+  const lines = [
+    '📊 ProfitWay Analysis — ' + a.dhaka_date + ' (ঢাকা)',
+    '━━━━━━━━━━━━━━━',
+    '🛠️ Maintenance: ' + yn(a.status.maintenance_effective) + ' (manual: ' + yn(a.status.maintenance_manual) + ')',
+    '🕙 কাজের সময় (' + a.status.work_hours + '): ' + (a.status.work_window_open ? 'খোলা ✅' : 'বন্ধ ❌'),
+    '🎬 প্রতি অ্যাড: ৳' + a.status.reward_per_ad + ' | limit ' + a.status.hourly_limit + '/ঘণ্টা, ' + a.status.daily_limit + '/দিন',
+    '👥 User মোট: ' + a.users.total + ' | আজ active: ' + a.users.active_today + ' | আজ নতুন: ' + a.users.new_today,
+    '🎯 আজ অ্যাড: ' + a.ads_today.credited_count + 'টি = ৳' + a.ads_today.credited_amount_bdt +
+      ' (' + a.users.ad_active_today + ' জন user)',
+    '💰 মোট balance দায়: ৳' + a.balance_liability.total_balance_bdt +
+      ' | ৳' + a.status.min_withdraw + '+ পৌঁছেছে: ' + a.balance_liability.users_at_or_above_min_withdraw + ' জন',
+    '💸 Withdrawal pending: ' + a.withdrawals.pending_count + 'টি = ৳' + a.withdrawals.pending_amount_bdt,
+    '🧱 OfferWall pending: ' + a.offerwall.pending_count + 'টি = ৳' + a.offerwall.pending_amount_bdt +
+      (a.status.offerwall_manual_approval ? ' (manual approval ON)' : ''),
+    '👥 Referral: মোট ' + a.referrals.total + ', verified ' + a.referrals.verified +
+      ', commission ৳' + a.referrals.commission_earned_bdt,
+    gigapubLine,
+    '⚡ Server: uptime ' + Math.floor(a.health.uptime_s / 60) + ' মিনিট, p95 ' +
+      (a.health.p95_ms == null ? '—' : a.health.p95_ms + 'ms') + ', error(5xx) মোট ' + a.health.errors_5xx_total,
+    '🔖 Version: ' + a.version
+  ];
+  if (a.warnings && a.warnings.length) lines.push('⚠️ কিছু তথ্য আসেনি: ' + a.warnings.join('; '));
+  lines.push('', 'ℹ️ এটা শুধু দেখার জন্য — কোনো balance/settings বদলায়নি।');
+  return lines.join('\n');
+}
+// Bot admin identity: ONLY Kamrul (ADMIN_TELEGRAM_ID), ONLY private chat
+// with the bot. Groups/channels/other users get silence (no exposure).
+function isAdminBotMessage(msg) {
+  return !!(ADMIN_ID && msg && msg.from && String(msg.from.id) === String(ADMIN_ID) &&
+    msg.chat && msg.chat.type === 'private' && String(msg.chat.id) === String(ADMIN_ID));
+}
+app.get('/admin/analysis', async (req, res) => {
+  const aErr = adminAuth(req);
+  if (aErr) return res.status(aErr.status).json({ error: aErr.error });
+  try { return res.json(await buildAnalysis()); }
+  catch (e) { pwLog('error', 'admin_analysis_failed', { error: String(e && e.message || e) }); return res.status(500).json({ ok: false, error: 'analysis failed' }); }
+});
 
 // ---- Admin OfferWall approvals (manual approval section) ----
 // GET /admin/offerwall -> conversions + stats. Approve credits the user
@@ -2406,6 +2529,18 @@ app.post('/telegram-webhook', async (req, res) => {
     const msg = upd.message;
     if (!msg || !msg.chat || typeof msg.chat.id !== 'number' || typeof msg.text !== 'string') return;
     const command = (msg.text.trim().split(/\s+/)[0] || '').split('@')[0].toLowerCase();
+    // Admin analysis (2026-12-29): Kamrul-only, private chat, read-only.
+    // Works during maintenance too (admin is never locked out). Anyone
+    // else: silent ignore — the command's existence is not advertised.
+    if (command === '/admin' || command === '/stats' || command === '/analysis') {
+      if (!isAdminBotMessage(msg)) return;
+      const text = formatAnalysisBangla(await buildAnalysis());
+      await fetchWithTimeout('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: ADMIN_ID, text })
+      });
+      return;
+    }
     if (command === '/start' || command === '/offers') {
       const settings = await getSettings();
       if (settings.maintenance_mode) {
@@ -2486,3 +2621,6 @@ module.exports.verifyMiniAppOfferHash = verifyMiniAppOfferHash;
 module.exports.clientIp = clientIp;
 module.exports.gigapubPostbackTokenOk = gigapubPostbackTokenOk;
 module.exports.gigapubStatsConfigured = gigapubStatsConfigured;
+module.exports.buildAnalysis = buildAnalysis;
+module.exports.formatAnalysisBangla = formatAnalysisBangla;
+module.exports.isAdminBotMessage = isAdminBotMessage;

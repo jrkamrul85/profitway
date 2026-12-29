@@ -31,7 +31,7 @@ test('GET /health reports version + p95 fields', async () => {
   const r = await fetch(base + '/health');
   const j = await r.json();
   assert.strictEqual(j.ok, true);
-  assert.match(j.version, /gigapub-tools/);
+  assert.match(j.version, /admin-analysis/);
   assert.ok('p95_ms' in j && 'p95_samples' in j && 'uptime_s' in j);
 });
 
@@ -90,4 +90,39 @@ test('gigapub stats: admin-only, unconfigured key degrades gracefully', async ()
   assert.strictEqual(app.gigapubStatsConfigured(), false);
   assert.strictEqual(app.gigapubPostbackTokenOk('test-postback-token-not-real'), true);
   assert.strictEqual(app.gigapubPostbackTokenOk('nope'), false);
+});
+
+test('admin analysis: unauthenticated = 401 (no public exposure)', async () => {
+  const r = await fetch(base + '/admin/analysis');
+  assert.strictEqual(r.status, 401);
+});
+
+test('bot admin identity: only ADMIN_TELEGRAM_ID private chat', () => {
+  const admin = { from: { id: 5058201527 }, chat: { id: 5058201527, type: 'private' } };
+  assert.strictEqual(app.isAdminBotMessage(admin), true);
+  assert.strictEqual(app.isAdminBotMessage({ from: { id: 999 }, chat: { id: 999, type: 'private' } }), false);
+  assert.strictEqual(app.isAdminBotMessage({ from: { id: 5058201527 }, chat: { id: -1001, type: 'supergroup' } }), false);
+  assert.strictEqual(app.isAdminBotMessage(null), false);
+});
+
+test('formatAnalysisBangla: Bangla summary, graceful Gigapub-absent', () => {
+  const text = app.formatAnalysisBangla({
+    dhaka_date: '2026-12-29', version: 'admin-analysis-2026-12-29-1', warnings: [],
+    status: { maintenance_effective: true, maintenance_manual: true, work_window_open: false,
+      work_hours: '10:00-18:00 Asia/Dhaka', reward_per_ad: 0.08, hourly_limit: 50, daily_limit: 200,
+      min_withdraw: 100, offerwall_manual_approval: true },
+    users: { total: 10, active_today: 3, new_today: 1, ad_active_today: 2 },
+    ads_today: { credited_count: 40, credited_amount_bdt: 3.2 },
+    balance_liability: { total_balance_bdt: 123.45, users_at_or_above_min_withdraw: 1 },
+    withdrawals: { pending_count: 1, pending_amount_bdt: 100 },
+    offerwall: { pending_count: 2, pending_amount_bdt: 50 },
+    referrals: { total: 4, verified: 1, commission_earned_bdt: 2.5 },
+    gigapub: { configured: false, ok: false, note: 'GIGAPUB_STATS_API_KEY Render env-এ নেই' },
+    health: { uptime_s: 3600, p95_ms: 120, errors_5xx_total: 0 }
+  });
+  assert.match(text, /ProfitWay Analysis/);
+  assert.match(text, /Maintenance: হ্যাঁ/);
+  assert.match(text, /মোট balance দায়: ৳123\.45/);
+  assert.match(text, /GIGAPUB_STATS_API_KEY/);
+  assert.match(text, /কোনো balance\/settings বদলায়নি/);
 });
