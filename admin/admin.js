@@ -412,6 +412,8 @@
       set('sLevels', s.levels_enabled); set('sOneDevice', s.one_device_one_account);
       set('sBkash', s.withdraw_bkash); set('sNagad', s.withdraw_nagad); set('sRocket', s.withdraw_rocket);
       set('sRecharge', s.withdraw_recharge); set('sBinance', s.withdraw_binance);
+      set('sWorkStart', s.work_start_time || ''); set('sWorkEnd', s.work_end_time || '');
+      var wh=document.getElementById('sWorkHoursStatus'); if(wh) wh.textContent = (s.work_start_time && s.work_end_time) ? ('🕙 এখন কাজের সময়: প্রতিদিন ' + s.work_start_time + '–' + s.work_end_time + ' (Asia/Dhaka)। বাইরে maintenance। দুটোই খালি করে সেভ করলে ২৪ ঘণ্টা চলবে। Manual Maintenance ON থাকলে কাজ বন্ধই থাকবে।') : '🕛 এখন কোনো সময় set নেই — কাজ ২৪ ঘণ্টা চলবে (Manual Maintenance ON না থাকলে)। সময় বসিয়ে সেভ করলেই প্রতিদিন ওই সময়ে সীমাবদ্ধ হবে।';
       set('sMaintenance', s.maintenance_mode); var mm=document.getElementById('sMaintenanceMsg'); if(mm) mm.value=s.maintenance_message||'';
       window._pwMaintManual = !!s.maintenance_mode;
       window._pwMaintEffective = !!(s._effective ? s._effective.maintenance_mode : s.maintenance_effective);
@@ -447,6 +449,11 @@
     adminFetch('/admin/settings', { method: 'POST', body: JSON.stringify({ maintenance_mode: false }) })
       .then(function () { toast('✅ কাজ চালু করা হয়েছে'); loadLiveSettings(); })
       .catch(function (e) { toast('❌ চালু করা যায়নি — ' + errText(e), false); });
+  };
+  window.clearWorkHours = function () {
+    var a = document.getElementById('sWorkStart'), b = document.getElementById('sWorkEnd');
+    if (a) a.value = ''; if (b) b.value = '';
+    toast('🕛 সময় মোছা হয়েছে — এখন সেভ চাপলেই ২৪ ঘণ্টা কাজ চলবে');
   };
   window.updateChannelLink = function () {
     var inp = document.getElementById('sChannel');
@@ -808,11 +815,13 @@
     sWdFee: ['withdraw_fee_percent', 'num', 'উইথড্র ফি %', 0, 100],
     sWdPresets: ['withdraw_presets', 'csv', 'উইথড্র প্রিসেট'],
     sMaintenanceMsg: ['maintenance_message', 'text', 'Maintenance নোটিশের লেখা'],
+    sWorkStart: ['work_start_time', 'time', 'কাজ শুরুর সময়'],
+    sWorkEnd: ['work_end_time', 'time', 'কাজ শেষের সময়'],
     sSupport: ['support_username', 'user', 'সাপোর্ট ইউজারনেম'],
     sChannel: ['channel_username', 'user', 'চ্যানেল ইউজারনেম']
   };
   // Text fields the admin may deliberately clear to empty.
-  var SETTINGS_CLEARABLE = { banner_code: 1, earn_notice: 1, maintenance_message: 1, offerwall_project_id: 1 };
+  var SETTINGS_CLEARABLE = { banner_code: 1, earn_notice: 1, maintenance_message: 1, offerwall_project_id: 1, work_start_time: 1, work_end_time: 1 };
   var settingsBaseline = null; // raw form snapshot from last server load
   function settingsRaw() {
     var raw = {};
@@ -847,6 +856,10 @@
         var u = String(raw[id]).trim();
         if (!/^@[A-Za-z0-9_]{5,32}$/.test(u)) { bad('@ দিয়ে সঠিক Telegram ইউজারনেম বসান (যেমন @Software_Service_Support)'); return; }
         payload[key] = u;
+      } else if (type === 'time') {
+        var tv = String(raw[id]).trim();
+        if (tv !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(tv)) { bad('সঠিক সময় বসান'); return; }
+        payload[key] = tv === '' ? null : tv;
       } else { // text
         var t = String(raw[id]).trim();
         if (t === '' && !SETTINGS_CLEARABLE[key]) { bad('খালি রাখা যাবে না'); return; }
@@ -858,6 +871,12 @@
       msg(msgId, firstBad.text); toast(firstBad.text, false);
       var badEl = document.getElementById(firstBad.id); if (badEl) badEl.focus();
       return;
+    }
+    // Work hours: both set, or both empty (= 24 hours).
+    var _ws = String(raw.sWorkStart || '').trim(), _we = String(raw.sWorkEnd || '').trim();
+    if ((_ws === '') !== (_we === '')) {
+      var pairText = '❌ কাজের সময়: শুরু ও শেষ দুটোই বসান, অথবা দুটোই খালি রাখুন (খালি = ২৪ ঘণ্টা) — কিছুই সেভ হয়নি।';
+      msg(msgId, pairText); toast(pairText, false); return;
     }
     // Send maintenance_mode only when toggled — otherwise saving other
     // settings at night would silently open/close work.

@@ -31,7 +31,7 @@ test('GET /health reports version + p95 fields', async () => {
   const r = await fetch(base + '/health');
   const j = await r.json();
   assert.strictEqual(j.ok, true);
-  assert.match(j.version, /admin-analysis/);
+  assert.match(j.version, /work-hours-setting/);
   assert.ok('p95_ms' in j && 'p95_samples' in j && 'uptime_s' in j);
 });
 
