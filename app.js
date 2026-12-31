@@ -287,8 +287,12 @@
       : 'আরও ' + Math.max(0, CFG.referralVerifyAds - state.totalAds) + 'টি অ্যাড দেখলে আপনার রেফারার আপনার আয়ের ৫% পেতে শুরু করবেন।';
     renderCheckin(); renderHistory(); renderTgBadge();
   }
+  var pwCheckinSig = '';
   function renderCheckin() {
     var wrap = document.getElementById('checkinDays'); if (!wrap) return;
+    var sig = state.checkins.join(',') + '|' + (CFG.checkinRewards||[]).join(',');
+    if (sig === pwCheckinSig && wrap.children.length) return;
+    pwCheckinSig = sig;
     var today = new Date().toDateString();
     wrap.innerHTML = '';
     var bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭'];
@@ -528,10 +532,11 @@
     applyTaskVisibility();
     applyTaskRewardCopy();
   }
-  var tasksLoading = false;
+  var tasksLoading = false; var pwTasksAt = 0;
   function loadTasks() {
     if (!CFG.apiBase) { applyTaskVisibility(); return; }
-    if (tasksLoading) return;
+    if (tasksLoading || Date.now() - pwTasksAt < 30000) return;
+    pwTasksAt = Date.now();
     tasksLoading = true;
     fetch(CFG.apiBase + '/tasks').then(function (r) { return r.json(); }).then(function (j) {
       if (j && Array.isArray(j.tasks)) {
@@ -644,8 +649,11 @@
     if (fee) fee.textContent = CFG.withdrawFeePercent > 0 ? ('উইথড্র ফি ' + CFG.withdrawFeePercent + '% কাটা হবে।') : '';
   }
   // Fetch profile (level + gate status) once when connected.
+  var pwMeAt = 0;
   function loadMe() {
     if (!CFG.apiBase) return;
+    if (Date.now() - pwMeAt < 30000) return; // 1s rule: no repeat /me+/history+notice calls per screen entry
+    pwMeAt = Date.now();
     var startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
     var urlRef = '';
     try { urlRef = new URLSearchParams(location.search).get('ref') || ''; } catch (e) {}
