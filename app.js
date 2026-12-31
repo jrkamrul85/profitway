@@ -1025,14 +1025,14 @@
     var adBar = document.getElementById('adBar');
     var adTimer = null;
     if (adBox) adBox.classList.add('show'); var adHint=document.getElementById('adHint'); if(adHint) adHint.textContent='বিজ্ঞাপন চলছে… শেষ হলেই রিওয়ার্ড';
-    if (adBar) adBar.style.width = '0%';
+    if (adBar) adBar.style.transform = 'scaleX(0)';
     if (adCount) {
       var secs = 15;
       adCount.textContent = secs;
       adTimer = setInterval(function () {
         secs--;
         if (adCount) adCount.textContent = Math.max(0, secs);
-        if (adBar) adBar.style.width = ((15 - Math.max(0, secs)) / 15 * 100) + '%';
+        if (adBar) adBar.style.transform = 'scaleX(' + ((15 - Math.max(0, secs)) / 15) + ')';
         if (secs <= 0) clearInterval(adTimer);
       }, 1000);
     }
@@ -1040,7 +1040,7 @@
       if (adTimer) clearInterval(adTimer);
       if (adBox) adBox.classList.remove('show');
       if (adCount) adCount.textContent = '▶'; var ah=document.getElementById('adHint'); if(ah) ah.textContent='বাটন চাপলেই বিজ্ঞাপন শুরু';
-      if (adBar) adBar.style.width = '0%';
+      if (adBar) adBar.style.transform = 'scaleX(0)';
     }
 
     function onSuccess() {

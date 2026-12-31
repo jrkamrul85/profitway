@@ -1500,3 +1500,16 @@ body{letter-spacing:0}
 #screen-earn .vprog{left:14px;right:14px;bottom:8px;width:0;max-width:calc(100% - 28px);background:linear-gradient(90deg,#e11d48,#f97316)}
 #screen-earn .stat-box{background:rgba(255,255,255,.68);border:1px solid rgba(255,255,255,.85);border-radius:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 #screen-earn .notice{background:rgba(255,251,235,.82);border:1px solid rgba(253,224,171,.9);border-radius:16px}
+
+/* Smooth pass: no infinite repaint animations, no backdrop blur
+   (glass look kept with translucent backgrounds), GPU-only motion. */
+*,*::before,*::after{-webkit-tap-highlight-color:transparent}
+html{overscroll-behavior-y:none}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.screen.active{animation:screenIn .14s ease-out}
+@keyframes screenIn{from{opacity:0}to{opacity:1}}
+#screen-earn .task-card,#screen-earn .stat-box,.banner-frame{backdrop-filter:none;-webkit-backdrop-filter:none}
+.shine,.pulse-glow,.gold-shimmer{animation:none!important}
+#screen-earn .vprog{width:calc(100% - 28px);max-width:none;transform:scaleX(0);transform-origin:left;transition:transform .9s linear;will-change:transform}
+button:active{transform:scale(.98)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
