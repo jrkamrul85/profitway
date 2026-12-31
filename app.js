@@ -673,6 +673,7 @@
       if (typeof b.ads_today === 'number') { state.adsToday = b.ads_today; state.dayBucket = dayKey(); }
       if (typeof b.ads_hour === 'number') { state.adsHour = b.ads_hour; state.hourBucket = hourKey(); }
       state.allowed = b.allowed !== false;
+      state.deviceConflict = !!b.device_conflict;
       if (typeof b.referral_count === 'number') state.refCount = b.referral_count;
       if (typeof b.referral_verified === 'number') state.refVerified = b.referral_verified;
       if (Array.isArray(b.ref_milestones)) { var rm=document.getElementById('refMilestones'); if(rm){ var nextIdx=b.ref_milestones.findIndex(function(m){return !m.claimed;}); rm.innerHTML='<p class="mile-intro" style="font-size:12.5px;margin:0;">🏆 বন্ধু ১০০টি অ্যাড দেখলেই ভেরিফায়েড — ধাপ পূর্ণ হলেই বোনাস সরাসরি ব্যালেন্সে! 🎁</p>'+b.ref_milestones.map(function(m,idx){m={count:Number(m.count)||0,bonus:Number(m.bonus)||0,claimed:!!m.claimed};var cur=Math.min(state.refVerified,m.count);var pct=m.count?Math.round(cur/m.count*100):0;var isNext=idx===nextIdx;return '<div class="mile-row'+(isNext?' next':'')+'"><div class="mile-ic">'+(m.claimed?'✅':(idx===2?'👑':idx===1?'🚀':'🎯'))+'</div><div class="mile-txt"><b>ধাপ '+(idx+1)+': '+m.count+' জন ভেরিফায়েড = ৳'+m.bonus+' বোনাস</b><small>'+(m.claimed?'বোনাস পেয়ে গেছেন 🎉':cur+'/'+m.count+' সম্পন্ন — আর '+(m.count-cur)+' জন হলেই ৳'+m.bonus+'!')+'</small><div class="progress"><i style="width:'+(m.claimed?100:pct)+'%"></i></div></div>'+(isNext?'<span class="mile-badge">চলমান ধাপ</span>':'')+'</div>';}).join(''); } }
@@ -1004,6 +1005,7 @@
   }
   function tryWatchAd(msgId) {
     rollover();
+    if (state.deviceConflict) { showMsg(msgId, '📱 এই ডিভাইসটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হয়েছে — এই অ্যাকাউন্টে রিওয়ার্ড যোগ হবে না। আগের অ্যাকাউন্টটি ব্যবহার করুন, অথবা সাপোর্টে জানান।', false); return; }
     if (adInFlight || Date.now() - adSettledAt < 1000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
     var cd = cooldownLeft();
     if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
@@ -1091,7 +1093,17 @@
         save(); render();
       }
       adTokenPromise.then(function (adToken) {
-      return apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd, ad_token: adToken });
+        var claim = function () { return apiPost('/ad-reward', { reward_id: rid, amount: CFG.rewardPerAd, ad_token: adToken }); };
+        return claim().then(function (res) {
+          var j0 = res.body || {};
+          // One automatic retry: server asked to wait, or transient error.
+          if (!j0.credited && j0.retry_after_ms) {
+            return new Promise(function (r) { setTimeout(r, Math.min(6000, j0.retry_after_ms + 150)); }).then(claim);
+          }
+          return res;
+        }, function () {
+          return new Promise(function (r) { setTimeout(r, 1000); }).then(claim);
+        });
       }).then(function (res) {
         unlockAd();
         var j = res.body || {};
@@ -1111,6 +1123,9 @@
         } else if (j.error === 'bd_not_allowed') {
           rollback();
           showGateMsg(msgId);
+        } else if (j.error === 'device_already_used') {
+          rollback(); state.deviceConflict = true; save();
+          showMsg(msgId, '📱 এই ডিভাইসটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হয়েছে — তাই রিওয়ার্ড যোগ হয়নি। আগের অ্যাকাউন্টটি ব্যবহার করুন, অথবা সাপোর্টে জানান।', false);
         } else {
           rollback();
           showMsg(msgId, '❌ Server did not credit this ad: ' + (j.error || 'unknown error') + ' — no reward added.', false);
@@ -1125,8 +1140,10 @@
       adInFlight = false; adSettledAt = Date.now();
       hideAdBox();
       releaseAdBtns();
-      state.lastAdAt = Date.now(); save(); render();
-      // Anti-fraud: failed / closed / no-fill ad = NO reward, by design.
+      // Timeout/no-fill is not the user's fault: no cooldown penalty,
+      // retry immediately. Closed-early still sets lastAdAt.
+      if (!/timeout|no-fill|not loaded|failed/i.test(String(reason))) state.lastAdAt = Date.now();
+      save(); render();
       showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
     }
 
@@ -1150,7 +1167,7 @@
         var watchdog = setTimeout(function () {
           // Black-screen / no-fill hang: never leave user stuck.
           onFail('ad timeout — আবার চেষ্টা করুন');
-        }, 30000);
+        }, 75000);
         try {
           var p = window.showGiga();
           if (p && typeof p.then === 'function') {
