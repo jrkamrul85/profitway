@@ -1103,9 +1103,13 @@
 
     var adTokenPromise = CFG.apiBase ? apiPost('/ad-session', {}).then(function (r) { return (r.body && r.body.ad_token) || ''; }).catch(function () { return ''; }) : Promise.resolve('');
     function reloadGigaSdk() {
+      // Once only, and only if SDK truly missing: reloading a live SDK
+      // registers a second ad instance and can show 2 ads per click.
+      if (typeof window.showGiga === 'function' || window.__pwGigaReloaded) return;
+      window.__pwGigaReloaded = 1;
       try {
         var sc = document.createElement('script'); sc.async = true;
-        sc.src = 'https://ru-ad.gigapub.tech/script?id=' + encodeURIComponent(CFG.gigapubProjectId) + '&r=' + Date.now();
+        sc.src = 'https://ru-ad.gigapub.tech/script?id=' + encodeURIComponent(CFG.gigapubProjectId);
         document.head.appendChild(sc);
       } catch (e) {}
     }
@@ -1114,7 +1118,6 @@
       if (typeof window.showGiga === 'function') {
         var watchdog = setTimeout(function () {
           // Black-screen / no-fill hang: never leave user stuck.
-          reloadGigaSdk();
           onFail('ad timeout — আবার চেষ্টা করুন');
         }, 30000);
         try {
