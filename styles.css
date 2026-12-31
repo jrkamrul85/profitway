@@ -1467,3 +1467,22 @@ nav.bottom button.active span{
 /* Notice text: keep Bengali words whole (no mid-word breaking) */
 .notice{ word-break:normal; overflow-wrap:break-word; hyphens:none; line-height:1.65; }
 #earnNotice{ word-break:normal; overflow-wrap:break-word; white-space:normal; }
+
+/* Minimal fast UI v83: flat, no blur/infinite animation, less clutter */
+*{animation:none!important}
+.screen.active{animation:none!important}
+.banner-frame,.bc-level,.bc-stat{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.card,.task-card,.stat-box,.support-card{box-shadow:0 1px 3px rgba(13,27,42,.06)!important}
+.balance-card{box-shadow:none!important}
+.banner-empty{display:none}
+.banner-frame:has(.banner-empty){display:none}
+body{letter-spacing:0}
+
+/* Watch & Earn minimal v83 */
+#screen-earn .video-box{min-height:118px;padding:18px 14px 22px;border-radius:18px;background:linear-gradient(145deg,#fff7ed,#fff);border:1px solid #fed7aa;color:#7c2d12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+#screen-earn .video-box .play{display:none}
+#screen-earn .video-box .count{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:var(--brand);color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(220,38,38,.25)}
+#screen-earn .video-box small{font-size:13px;font-weight:600;color:#9a3412}
+#screen-earn .vprog{height:4px;border-radius:99px;background:var(--brand);transition:width .9s linear}
+#screen-earn .task-card{padding:14px}
+#screen-earn .notice{font-size:12.5px;line-height:1.55}

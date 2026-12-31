@@ -554,7 +554,6 @@
   }
   // Admin settings sync: every amount/limit shown comes from the server.
   // Wake the free-tier server early so the first ad reward is fast.
-  if (CFG.apiBase) { try { fetch(CFG.apiBase + '/ping').catch(function () {}); } catch (e) {} }
   // Maintenance mode: full-screen overlay blocks the whole UI.
   function showMaintenance(message, channelUsername) {
     var old = document.getElementById('maintenanceOverlay'); if (old) old.remove();
@@ -595,7 +594,7 @@
       if (st.channel_task_reward != null) CFG.channelTaskReward = Number(st.channel_task_reward);
       if (st.web_visit_reward != null) CFG.webVisitReward = Number(st.web_visit_reward);
       if (st.channel_username) CFG.channelUsername = st.channel_username;
-      CFG.offerwallEnabled = !!st.offerwall_enabled; CFG.bannerEnabled=!!st.banner_enabled; CFG.bannerCode=st.banner_code||''; var en=document.getElementById('earnNotice'); if(en){ if(st.earn_notice){en.innerHTML=escHtml(st.earn_notice).replace(/\n/g,'<br>');en.style.display='';}else{en.style.display='none';} } renderBanner(); setTimeout(function(){ if (window.maybeShowOfferwall && CFG.offerwallEnabled) { /* silent bg init for claim recovery */ var cur=document.querySelector('.screen.active'); window.maybeShowOfferwall(); } }, 1500);
+      CFG.offerwallEnabled = !!st.offerwall_enabled; CFG.bannerEnabled=!!st.banner_enabled; CFG.bannerCode=st.banner_code||''; var en=document.getElementById('earnNotice'); if(en){ if(st.earn_notice){en.innerHTML=escHtml(st.earn_notice).replace(/\n/g,'<br>');en.style.display='';}else{en.style.display='none';} } renderBanner();
       if (st.offerwall_project_id) CFG.offerwallProjectId = st.offerwall_project_id;
       if (st.offerwall_max_reward != null) CFG.offerwallMaxReward = Number(st.offerwall_max_reward);
       if (st.offerwall_user_share_percent != null) CFG.offerwallUserSharePercent = Number(st.offerwall_user_share_percent);
@@ -1008,6 +1007,8 @@
     function hideAdBox() {
       if (adTimer) clearInterval(adTimer);
       if (adBox) adBox.classList.remove('show');
+      if (adCount) adCount.textContent = '▶';
+      if (adBar) adBar.style.width = '0%';
     }
 
     function onSuccess() {
@@ -1434,10 +1435,13 @@
   });
 
   // ---- cooldown ticker + init ----
+  var _cdShown = -1;
   setInterval(function () {
+    if (document.hidden) return;
     var cd = cooldownLeft();
+    if (cd === _cdShown) return; _cdShown = cd;
     var line = document.getElementById('cooldownLine');
-    if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's (1-second wait)') : '';
+    if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's') : '';
   }, 1000);
   var support = document.getElementById('supportLine');
   if (support) support.textContent = supportUsername();
@@ -1486,7 +1490,6 @@
   applyTaskVisibility(); // hide locally-known completed tasks immediately
   // Parallel start: settings, profile and tasks fetch together (fast open).
   loadSettings(); loadMe(); loadTasks();
-  maybeShowOfferwall();
 
   // ---- language toggle: Bangla / English (persisted on device) ----
   var PW_LANG_KEY = 'pw_lang';
