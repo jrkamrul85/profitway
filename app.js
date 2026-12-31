@@ -974,6 +974,26 @@
     var left = Math.ceil((state.lastAdAt + wait - Date.now()) / 1000);
     return left > 0 ? left : 0;
   }
+  // 1-SECOND RULE (Kamrul 2026-12-31): backend work starts as soon as
+  // the user's finger touches the button (pointerdown), in parallel
+  // with the ad popup; reward shows optimistically the instant the ad
+  // resolves. Token is single-use: takeAdToken consumes the prefetch.
+  var pwAdTokenPromise = null;
+  function prefetchAdToken() {
+    if (!CFG.apiBase || pwAdTokenPromise) return;
+    pwAdTokenPromise = apiPost('/ad-session', {}).then(function (r) { return (r.body && r.body.ad_token) || ''; }).catch(function () { return ''; });
+  }
+  function takeAdToken() {
+    if (!CFG.apiBase) return Promise.resolve('');
+    if (!pwAdTokenPromise) prefetchAdToken();
+    var p = pwAdTokenPromise; pwAdTokenPromise = null;
+    return p;
+  }
+  // Warm the Render server + connection on load so the first ad/reward
+  // call never pays a cold-start (the main >1s delay).
+  if (CFG.apiBase) {
+    try { fetch(CFG.apiBase + '/health', { keepalive: true }).catch(function () {}); } catch (e) {}
+  }
   function tryWatchAd(msgId) {
     rollover();
     if (adInFlight || Date.now() - adSettledAt < 1000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
@@ -1052,8 +1072,9 @@
         if (unlocked) return; unlocked = true;
         adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
       }
-      // Unlock for the next ad as soon as the POST returns, cap 1.5s.
-      setTimeout(unlockAd, 1500);
+      // Unlock for the next ad as soon as the POST returns, cap 1s
+      // (Kamrul 2026-12-31: everything max 1 second).
+      setTimeout(unlockAd, 1000);
       function rollback() {
         if (!optimistic) { render(); return; }
         state.adsHour--; state.adsToday--; state.totalAds--;
@@ -1101,7 +1122,9 @@
       showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
     }
 
-    var adTokenPromise = CFG.apiBase ? apiPost('/ad-session', {}).then(function (r) { return (r.body && r.body.ad_token) || ''; }).catch(function () { return ''; }) : Promise.resolve('');
+    // Backend starts the moment the tap begins (pointerdown prefetch
+    // below), in parallel with the ad popup — never after it.
+    var adTokenPromise = takeAdToken();
     function reloadGigaSdk() {
       // Once only, and only if SDK truly missing: reloading a live SDK
       // registers a second ad instance and can show 2 ads per click.
@@ -1127,9 +1150,10 @@
              .catch(function (e) { clearTimeout(watchdog); onFail(String((e && e.message) || e || 'failed')); });
           } else { clearTimeout(watchdog); onFail('showGiga returned no promise'); }
         } catch (e) { clearTimeout(watchdog); onFail(String(e && e.message || e)); }
-      } else if (attempt < 16) {
-        if (attempt === 4) reloadGigaSdk();
-        setTimeout(function(){ startGiga(attempt + 1); }, 500);
+      } else if (attempt < 80) {
+        if (attempt === 20) reloadGigaSdk();
+        // 100ms poll: ad starts within 0.1s of SDK becoming ready.
+        setTimeout(function(){ startGiga(attempt + 1); }, 100);
       } else {
         onFail('ad SDK not loaded — check connection and try again');
       }
@@ -1139,7 +1163,11 @@
   }
   ['watchAdBtn', 'watchAdBtn2'].forEach(function (id, idx) {
     var b = document.getElementById(id);
-    if (b) b.addEventListener('click', function () { tryWatchAd(idx === 0 ? 'adMsg' : 'adMsg2'); });
+    if (!b) return;
+    // Finger down = backend starts; click = ad popup. Parallel, max 1s.
+    b.addEventListener('pointerdown', prefetchAdToken, { passive: true });
+    b.addEventListener('touchstart', prefetchAdToken, { passive: true });
+    b.addEventListener('click', function () { tryWatchAd(idx === 0 ? 'adMsg' : 'adMsg2'); });
   });
 
   // ---- check-in (server-credited) ----
