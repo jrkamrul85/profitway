@@ -40,10 +40,12 @@
     body.telegram_id = user().id;
     body.device_id = deviceId();
     body.initData = tg ? tg.initData : '';
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var ft = ctl ? setTimeout(function(){ try{ctl.abort();}catch(e){} }, 12000) : null;
     return fetch(CFG.apiBase + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
+      body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined, keepalive: true
+    }).then(function(r){ if(ft) clearTimeout(ft); return r; }, function(e){ if(ft) clearTimeout(ft); throw e; }).then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
   }
   function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
@@ -682,7 +684,7 @@
         renderVpnGate();
       } else {
         // Admin notice sync (BD-gate message above keeps priority).
-        fetch(CFG.apiBase + '/notices/latest?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) {
+        fetch(CFG.apiBase + '/notices/latest').then(function (r) { return r.json(); }).then(function (j) {
           if (j && j.notice && (j.notice.title || j.notice.body)) {
             var hn = document.getElementById('homeNotice');
             if (hn) { hn.textContent = '📢 ' + [j.notice.title, j.notice.body].filter(Boolean).join(' — '); hn.style.display = (currentScreen === 'home') ? '' : 'none'; }
@@ -982,7 +984,7 @@
     var adDone = false; // ignore duplicate SDK callbacks for this one click
     var btns = [document.getElementById('watchAdBtn'), document.getElementById('watchAdBtn2')];
     var btnLabels = btns.map(function (b) { return b ? b.innerHTML : ''; });
-    btns.forEach(function (b) { if (b) { b.disabled = true; b.classList.add('ad-busy'); b.innerHTML = '⏳ অ্যাড চলছে…'; } });
+    btns.forEach(function (b) { if (b) { b.disabled = true; b.classList.add('ad-busy'); b.innerHTML = 'অপেক্ষা করুন'; } });
     function releaseAdBtns() {
       btns.forEach(function (b, i) { if (b) { b.disabled = false; b.classList.remove('ad-busy'); if (btnLabels[i]) b.innerHTML = btnLabels[i]; } });
     }
@@ -992,7 +994,7 @@
     var adCount = document.getElementById('adCountdown');
     var adBar = document.getElementById('adBar');
     var adTimer = null;
-    if (adBox) adBox.classList.add('show');
+    if (adBox) adBox.classList.add('show'); var adHint=document.getElementById('adHint'); if(adHint) adHint.textContent='বিজ্ঞাপন চলছে… শেষ হলেই রিওয়ার্ড';
     if (adBar) adBar.style.width = '0%';
     if (adCount) {
       var secs = 15;
@@ -1007,7 +1009,7 @@
     function hideAdBox() {
       if (adTimer) clearInterval(adTimer);
       if (adBox) adBox.classList.remove('show');
-      if (adCount) adCount.textContent = '▶';
+      if (adCount) adCount.textContent = '▶'; var ah=document.getElementById('adHint'); if(ah) ah.textContent='বাটন চাপলেই বিজ্ঞাপন শুরু';
       if (adBar) adBar.style.width = '0%';
     }
 
@@ -1098,17 +1100,37 @@
     }
 
     var adTokenPromise = CFG.apiBase ? apiPost('/ad-session', {}).then(function (r) { return (r.body && r.body.ad_token) || ''; }).catch(function () { return ''; }) : Promise.resolve('');
-    if (typeof window.showGiga === 'function' && CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) {
+    function reloadGigaSdk() {
       try {
-        var p = window.showGiga();
-        if (p && typeof p.then === 'function') { p.then(onSuccess).catch(function (e) { onFail(String((e && e.message) || e || 'failed')); }); }
-        else { onFail('showGiga returned no promise'); }
-      } catch (e) { onFail(String(e && e.message || e)); }
-    } else {
-      // Gigapub SDK not loaded (blocked / no network / still loading).
-      // NEVER fake a completed ad or credit a demo reward in production.
-      onFail('ad SDK not loaded — check connection and try again');
+        var sc = document.createElement('script'); sc.async = true;
+        sc.src = 'https://ru-ad.gigapub.tech/script?id=' + encodeURIComponent(CFG.gigapubProjectId) + '&r=' + Date.now();
+        document.head.appendChild(sc);
+      } catch (e) {}
     }
+    function startGiga(attempt) {
+      if (adDone) return;
+      if (typeof window.showGiga === 'function') {
+        var watchdog = setTimeout(function () {
+          // Black-screen / no-fill hang: never leave user stuck.
+          reloadGigaSdk();
+          onFail('ad timeout — আবার চেষ্টা করুন');
+        }, 30000);
+        try {
+          var p = window.showGiga();
+          if (p && typeof p.then === 'function') {
+            p.then(function(){ clearTimeout(watchdog); onSuccess(); })
+             .catch(function (e) { clearTimeout(watchdog); onFail(String((e && e.message) || e || 'failed')); });
+          } else { clearTimeout(watchdog); onFail('showGiga returned no promise'); }
+        } catch (e) { clearTimeout(watchdog); onFail(String(e && e.message || e)); }
+      } else if (attempt < 16) {
+        if (attempt === 4) reloadGigaSdk();
+        setTimeout(function(){ startGiga(attempt + 1); }, 500);
+      } else {
+        onFail('ad SDK not loaded — check connection and try again');
+      }
+    }
+    if (CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) startGiga(0);
+    else onFail('ad not configured');
   }
   ['watchAdBtn', 'watchAdBtn2'].forEach(function (id, idx) {
     var b = document.getElementById(id);

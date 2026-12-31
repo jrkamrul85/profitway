@@ -1486,3 +1486,17 @@ body{letter-spacing:0}
 #screen-earn .vprog{height:4px;border-radius:99px;background:var(--brand);transition:width .9s linear}
 #screen-earn .task-card{padding:14px}
 #screen-earn .notice{font-size:12.5px;line-height:1.55}
+
+/* v84 Watch & Earn v2 glassy (approved preview) */
+#screen-earn{background:radial-gradient(420px 260px at 90% 0%,rgba(255,122,89,.28),transparent 65%),radial-gradient(380px 300px at 0% 38%,rgba(56,189,248,.20),transparent 65%),radial-gradient(340px 260px at 100% 78%,rgba(250,204,21,.18),transparent 65%);border-radius:24px;padding:2px 2px 6px}
+#screen-earn .task-card{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.85);border-radius:22px;box-shadow:0 10px 28px rgba(190,60,60,.10);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#screen-earn .task-card .ti{background:linear-gradient(135deg,#f43f5e,#f97316);color:#fff;border-radius:14px}
+#screen-earn .video-box{min-height:0;padding:18px 14px 16px;margin:12px 0;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.9);border-radius:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 24px rgba(190,60,60,.08);color:#881337;gap:8px}
+#screen-earn .video-box .count{width:72px;height:72px;font-size:26px;background:radial-gradient(circle at 32% 28%,#fb7185,#e11d48 62%,#be123c);box-shadow:0 12px 26px rgba(225,29,72,.35),inset 0 2px 6px rgba(255,255,255,.45)}
+#screen-earn .video-box.show .count{background:#fff;color:#e11d48;border:6px solid #fecdd3;border-top-color:#f97316;box-shadow:0 8px 20px rgba(225,29,72,.18)}
+#screen-earn .video-box small{font-size:14px;font-weight:700;color:#9f1239}
+#screen-earn .video-box .go-btn{width:100%;margin-top:4px;padding:13px;border-radius:999px;background:linear-gradient(90deg,#e11d48,#f97316);box-shadow:0 10px 22px rgba(225,29,72,.28);font-size:15px}
+#screen-earn .video-box .go-btn:disabled{background:linear-gradient(90deg,#e11d48,#f97316);color:#fff;opacity:.92}
+#screen-earn .vprog{left:14px;right:14px;bottom:8px;width:0;max-width:calc(100% - 28px);background:linear-gradient(90deg,#e11d48,#f97316)}
+#screen-earn .stat-box{background:rgba(255,255,255,.68);border:1px solid rgba(255,255,255,.85);border-radius:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#screen-earn .notice{background:rgba(255,251,235,.82);border:1px solid rgba(253,224,171,.9);border-radius:16px}

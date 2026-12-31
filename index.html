@@ -9,12 +9,12 @@
     <link rel="preconnect" href="https://ru-ad.gigapub.tech" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@600;700;800&family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=83">
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="config.js?v=79"></script>
+    <link rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'" href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@700;800&family=Hind+Siliguri:wght@400;700&display=swap">
+    <link rel="stylesheet" href="styles.css?v=84">
+    <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script defer src="config.js?v=79"></script>
     <script>
-        (function() {
+        document.addEventListener('DOMContentLoaded', function() {
             // Do NOT paste any Gigapub login/password/token here.
             const cfg = window.PROFITWAY_CONFIG;
             if (!cfg || !cfg.gigapubProjectId || cfg.gigapubProjectId.startsWith('YOUR_')) return;
@@ -27,8 +27,8 @@
                 s2.src = 'https://ru-ad.gigapub.tech/script?id=' + encodeURIComponent(cfg.gigapubProjectId);
                 document.head.appendChild(s2);
             };
-            document.head.appendChild(s);
-        })();
+            s.async=true; document.head.appendChild(s);
+        });
     </script>
 </head>
 <body data-theme="red">
@@ -147,7 +147,8 @@
                 <div class="video-box" id="adVideoBox">
                     <div class="play">▶</div>
                     <div class="count" id="adCountdown" aria-label="সময়">▶</div>
-                    <small>বাটন চাপলেই বিজ্ঞাপন শুরু</small>
+                    <small id="adHint">বাটন চাপলেই বিজ্ঞাপন শুরু</small>
+                    <button type="button" class="go-btn" id="watchAdBtn">▶ বিজ্ঞাপন দেখুন</button>
                     <div class="vprog" id="adBar"></div>
                 </div>
                 <div class="stat-row">
@@ -157,7 +158,6 @@
                 </div>
                 <div class="notice" id="earnNotice" role="status" style="margin-top:10px">📌 গুরুত্বপূর্ণ নোটিশ:<br>১) প্রতি ১০টি অ্যাড দেখার পর অবশ্যই একটি অ্যাডে ক্লিক করে রেজিস্ট্রেশন সম্পন্ন করবেন।<br>২) অ্যাপ ইনস্টল করতে বললে অ্যাপটি ইনস্টল করবেন।<br>৩) রেজিস্ট্রেশন/ইনস্টল শেষে স্ক্রিনশটটি অ্যাডমিনের ইনবক্সে পাঠিয়ে দেবেন।<br>৪) প্রতি ৫০টি অ্যাড দেখার পর ফোনের Settings থেকে Google Advertising ID রিসেট করে নেবেন।</div>
                 <p class="note" style="font-size:12.5px;margin-top:10px;">অ্যাড পুরো শেষ না হলে বা ফেইল হলে কোনো রিওয়ার্ড নেই — সফল হলেই সার্ভার থেকে রিওয়ার্ড আসে।</p>
-                <button type="button" class="go-btn" id="watchAdBtn">▶ বিজ্ঞাপন দেখুন</button>
                 <button type="button" class="btn" id="watchAdBtn2" style="display:none">▶ Watch Ad</button>
                 <div class="msg" id="adMsg"></div>
                 <div class="msg" id="adMsg2"></div>
@@ -617,6 +617,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=88"></script>
+    <script defer src="app.js?v=89"></script>
 </body>
 </html>
