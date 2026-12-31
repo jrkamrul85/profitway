@@ -536,6 +536,8 @@
     fetch(CFG.apiBase + '/tasks').then(function (r) { return r.json(); }).then(function (j) {
       if (j && Array.isArray(j.tasks)) {
         serverTasks = j.tasks;
+        // Preconnect task origins so click->open has DNS/TLS already warm.
+        try { var seen = {}; serverTasks.forEach(function (t) { if (!t.url) return; var o = new URL(/^https?:\/\//i.test(t.url) ? t.url : 'https://' + t.url).origin; if (seen[o]) return; seen[o] = 1; var l = document.createElement('link'); l.rel = 'preconnect'; l.href = o; document.head.appendChild(l); }); } catch (e) {}
         renderDynamicTasks();
       }
     }).catch(function () { /* keep hardcoded fallback */ })
@@ -1249,21 +1251,23 @@
   }
   function startWebTask(task, msgId) {
     if (!CFG.apiBase) { showMsg(msgId, '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
-    showMsg(msgId, '⏱ শুরু হচ্ছে…', true);
+    // INSTANT OPEN (Kamrul 2026-12-31): task URL is already known from
+    // /tasks, so open it synchronously on click — never wait for the
+    // Render /web-visit/start round-trip (that was the 3-4s delay).
+    // Server start fires in parallel; verify still checks server time.
+    var url = (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    var wait = Number(task && task.visit_seconds) || CFG.webVisitSeconds || 60;
+    showMsg(msgId, '⏱ সাইটে ' + wait + ' সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
+    startWebCountdown(wait, task, msgId);
+    if (tg && tg.openLink) { try { tg.openLink(url, { try_instant_view: false }); } catch (e) { window.open(url, '_blank'); } }
+    else window.open(url, '_blank');
     apiPost('/web-visit/start', task ? { task_id: task.id } : {}).then(function (res) {
       var j = res.body || {};
-      if (j.already_completed) { markTaskCompleted(j.task_id || (task && task.id), 'web_visit'); return; }
-      if (j.error === 'bd_not_allowed') { showGateMsg(msgId); return; }
-      if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); return; }
-      var url = j.url || (task && task.url) || CFG.webVisitUrl || 'https://jrkamrul85.github.io/profitway/';
-      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-      var wait = Number(j.wait_seconds) || Number(task && task.visit_seconds) || CFG.webVisitSeconds || 60;
-      showMsg(msgId, '⏱ সাইটে ' + wait + ' সেকেন্ড থাকুন, তারপর ফিরে এসে Verify চাপুন।', true);
-      startWebCountdown(wait, task, msgId);
-      // Open the task link directly — nothing in between.
-      if (tg && tg.openLink) { try { tg.openLink(url); return; } catch (e) { /* fall through */ } }
-      window.open(url, '_blank');
-    }).catch(function () { showMsg(msgId, '❌ সার্ভারে পৌঁছানো যায়নি।', false); });
+      if (j.already_completed) { stopWebTimer(true); markTaskCompleted(j.task_id || (task && task.id), 'web_visit'); return; }
+      if (j.error === 'bd_not_allowed') { stopWebTimer(true); showGateMsg(msgId); return; }
+      if (!j.started) { showMsg(msgId, '❌ শুরু করা যায়নি। আবার চেষ্টা করুন।', false); }
+    }).catch(function () { showMsg(msgId, '❌ সার্ভারে পৌঁছানো যায়নি — Verify-র আগে আবার Visit চাপুন।', false); });
   }
   function verifyWebTask(task, msgId) {
     if (!CFG.apiBase) { showMsg(msgId, '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
