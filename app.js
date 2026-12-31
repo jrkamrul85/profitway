@@ -209,7 +209,7 @@
     if (name === 'home' || name === 'refer' || name === 'checkin' || name === 'profile') loadMe();
     if (name === 'tasks' || name === 'earn') loadTasks();
     if (name === 'home' || name === 'withdraw' || name === 'settings') loadSettings();
-    renderBanner(true); // each page loads its own in-flow banner on entry = new impression
+    renderBanner();
   }
 
   // ---- theme (red primary; picked in Settings, not on the Home page) ----
@@ -652,7 +652,7 @@
   var pwMeAt = 0;
   function loadMe() {
     if (!CFG.apiBase) return;
-    if (Date.now() - pwMeAt < 30000) return; // 1s rule: no repeat /me+/history+notice calls per screen entry
+    if (Date.now() - pwMeAt < 30000) return; // no repeat /me+/history+notice calls per screen entry
     pwMeAt = Date.now();
     var startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
     var urlRef = '';
@@ -982,7 +982,7 @@
     var left = Math.ceil((state.lastAdAt + wait - Date.now()) / 1000);
     return left > 0 ? left : 0;
   }
-  // 1-SECOND RULE (Kamrul 2026-12-31): backend work starts as soon as
+  // Fast path: backend work starts as soon as
   // the user's finger touches the button (pointerdown), in parallel
   // with the ad popup; reward shows optimistically the instant the ad
   // resolves. Token is single-use: takeAdToken consumes the prefetch.
@@ -1081,7 +1081,7 @@
         adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
       }
       // Unlock for the next ad as soon as the POST returns, cap 1s
-      // (Kamrul 2026-12-31: everything max 1 second).
+      // .
       setTimeout(unlockAd, 1000);
       function rollback() {
         if (!optimistic) { render(); return; }
@@ -1290,7 +1290,7 @@
   }
   function startWebTask(task, msgId) {
     if (!CFG.apiBase) { showMsg(msgId, '⚠️ সার্ভার কানেক্ট হয়নি।', false); return; }
-    // INSTANT OPEN (Kamrul 2026-12-31): task URL is already known from
+    // Instant open: task URL is already known from
     // /tasks, so open it synchronously on click — never wait for the
     // Render /web-visit/start round-trip (that was the 3-4s delay).
     // Server start fires in parallel; verify still checks server time.
