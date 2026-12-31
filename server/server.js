@@ -110,8 +110,8 @@ const GIGAPUB_PARTNER_ID = process.env.GIGAPUB_PARTNER_ID || '1216';
 // /telegram-webhook call must carry it in x-telegram-bot-api-secret-token.
 const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 // Ad anti-fake tuning (env-overridable, safe defaults).
-const AD_MIN_INTERVAL_MS = Math.max(1000, Number(process.env.AD_REWARD_MIN_INTERVAL_MS || 5000));
-const AD_MIN_WATCH_MS = Math.max(1000, Number(process.env.AD_MIN_WATCH_MS || 5000));
+const AD_MIN_INTERVAL_MS = Math.max(1000, Number(process.env.AD_REWARD_MIN_INTERVAL_MS || 3000));
+const AD_MIN_WATCH_MS = Math.max(1000, Number(process.env.AD_MIN_WATCH_MS || 3000));
 const AD_REQUIRE_SESSION_TOKEN = process.env.AD_REQUIRE_SESSION_TOKEN === '1';
 const GIGAPUB_BOT_OFFERWALL_URL = process.env.GIGAPUB_BOT_OFFERWALL_URL || ('https://wall.giga.pub/app/' + GIGAPUB_BOT_ID);
 

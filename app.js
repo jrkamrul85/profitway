@@ -1020,26 +1020,19 @@
     function releaseAdBtns() {
       btns.forEach(function (b, i) { if (b) { b.disabled = false; b.classList.remove('ad-busy'); if (btnLabels[i]) b.innerHTML = btnLabels[i]; } });
     }
-    showMsg(msgId, 'Loading ad…', true);
-    // Dark video box + 15s countdown while the ad plays.
+    // No visible timer/countdown: the ad itself is the wait, and the
+    // backend formality (ad-session token) already started on tap.
+    // Reward lands as soon as the ad resolves — nothing counts down
+    // on screen, and no timer runs before an ad has even appeared.
+    var msgEl = document.getElementById(msgId);
+    if (msgEl) { msgEl.textContent = ''; msgEl.className = 'msg'; }
     var adBox = document.getElementById('adVideoBox');
     var adCount = document.getElementById('adCountdown');
     var adBar = document.getElementById('adBar');
-    var adTimer = null;
-    if (adBox) adBox.classList.add('show'); var adHint=document.getElementById('adHint'); if(adHint) adHint.textContent='বিজ্ঞাপন চলছে… শেষ হলেই রিওয়ার্ড';
+    if (adBox) adBox.classList.add('show'); var adHint=document.getElementById('adHint'); if(adHint) adHint.textContent='';
+    if (adCount) adCount.textContent = '▶';
     if (adBar) adBar.style.transform = 'scaleX(0)';
-    if (adCount) {
-      var secs = 15;
-      adCount.textContent = secs;
-      adTimer = setInterval(function () {
-        secs--;
-        if (adCount) adCount.textContent = Math.max(0, secs);
-        if (adBar) adBar.style.transform = 'scaleX(' + ((15 - Math.max(0, secs)) / 15) + ')';
-        if (secs <= 0) clearInterval(adTimer);
-      }, 1000);
-    }
     function hideAdBox() {
-      if (adTimer) clearInterval(adTimer);
       if (adBox) adBox.classList.remove('show');
       if (adCount) adCount.textContent = '▶'; var ah=document.getElementById('adHint'); if(ah) ah.textContent='বাটন চাপলেই বিজ্ঞাপন শুরু';
       if (adBar) adBar.style.transform = 'scaleX(0)';
@@ -1144,7 +1137,8 @@
       // retry immediately. Closed-early still sets lastAdAt.
       if (!/timeout|no-fill|not loaded|failed/i.test(String(reason))) state.lastAdAt = Date.now();
       save(); render();
-      showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
+      if (/not loaded/.test(String(reason))) showMsg(msgId, '❌ বিজ্ঞাপন এখন আসছে না — কোনো রিওয়ার্ড যোগ হয়নি। একটু পরে আবার চেষ্টা করুন।', false);
+      else showMsg(msgId, '❌ বিজ্ঞাপন সম্পূর্ণ হয়নি (' + reason + ') — কোনো রিওয়ার্ড যোগ হয়নি। আবার চেষ্টা করুন।', false);
     }
 
     // Backend starts the moment the tap begins (pointerdown prefetch
@@ -1161,6 +1155,7 @@
         document.head.appendChild(sc);
       } catch (e) {}
     }
+    var gigaRetried = false;
     function startGiga(attempt) {
       if (adDone) return;
       if (typeof window.showGiga === 'function') {
@@ -1168,19 +1163,35 @@
           // Black-screen / no-fill hang: never leave user stuck.
           onFail('ad timeout — আবার চেষ্টা করুন');
         }, 75000);
+        var gigaStartedAt = Date.now();
         try {
           var p = window.showGiga();
           if (p && typeof p.then === 'function') {
             p.then(function(){ clearTimeout(watchdog); onSuccess(); })
-             .catch(function (e) { clearTimeout(watchdog); onFail(String((e && e.message) || e || 'failed')); });
+             .catch(function (e) {
+               clearTimeout(watchdog);
+               // Fast rejection (<4s) = no ad was shown (no-fill/load
+               // fail), not a watched ad closed early: retry once so a
+               // single no-fill does not leave the user with no ad.
+               // The first call has fully settled, so this cannot show
+               // two ads for one click.
+               if (!gigaRetried && Date.now() - gigaStartedAt < 4000) {
+                 gigaRetried = true;
+                 setTimeout(function () { startGiga(0); }, 600);
+                 return;
+               }
+               onFail(String((e && e.message) || e || 'failed'));
+             });
           } else { clearTimeout(watchdog); onFail('showGiga returned no promise'); }
         } catch (e) { clearTimeout(watchdog); onFail(String(e && e.message || e)); }
-      } else if (attempt < 80) {
-        if (attempt === 20) reloadGigaSdk();
-        // 100ms poll: ad starts within 0.1s of SDK becoming ready.
+      } else if (attempt < 30) {
+        // SDK is preloaded in <head>; if it is still missing after ~1s
+        // try the fallback domain once, and give up at ~3s instead of
+        // leaving the user staring at a loading state for 8s+.
+        if (attempt === 10) reloadGigaSdk();
         setTimeout(function(){ startGiga(attempt + 1); }, 100);
       } else {
-        onFail('ad SDK not loaded — check connection and try again');
+        onFail('ad not loaded — বিজ্ঞাপন এখন আসছে না, আবার চেষ্টা করুন');
       }
     }
     if (CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) startGiga(0);
