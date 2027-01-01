@@ -1164,7 +1164,7 @@
         }, 75000);
         var gigaStartedAt = Date.now();
         try {
-          var p = window.showGiga();
+          var p = window.showGiga("main");
           if (p && typeof p.then === 'function') {
             p.then(function(){ clearTimeout(watchdog); onSuccess(); })
              .catch(function (e) {
