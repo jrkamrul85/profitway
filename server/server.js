@@ -1178,20 +1178,22 @@ app.post('/ad-reward', async (req, res) => {
   // Fast path: all independent reads in parallel (was 6 serial round trips).
   const hourAgo = dhakaHourStart();
   const dayAgo = dhakaDayStart();
-  const [existing, user, h, d, lastAd] = await Promise.all([
+  const [existing, user, h, d, lastAd, pbCredit] = await Promise.all([
     supabase.from('ad_events').select('id').eq('reward_id', reward_id).single(),
     getOrCreateUser(telegram_id, null, req),
     supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', hourAgo),
     supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dayAgo),
-    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).eq('status', 'credited').order('created_at', { ascending: false }).limit(1)
+    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).eq('status', 'credited').order('created_at', { ascending: false }).limit(1),
+    supabase.from('ad_events').select('created_at').eq('telegram_id', telegram_id).eq('status', 'credited').like('reward_id', 'giga6309:%').order('created_at', { ascending: false }).limit(1)
   ]);
   // Idempotency: same reward_id twice = no double credit.
   if (existing.data) return res.json({ credited: false, duplicate: true });
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
   // Country gate: foreign-only while bd_allowed is OFF.
-  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  const [cBlocked, dBlocked] = await Promise.all([countryBlocked(user, settings, req), deviceBlocked(req, user, settings)]);
+  if (cBlocked) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (dBlocked) return res.status(403).json({ credited: false, error: 'device_already_used' });
   let adTokenIat = 0;
   if (ad_token || AD_REQUIRE_SESSION_TOKEN) {
     const tok = verifyAdToken(ad_token, telegram_id);
@@ -1202,10 +1204,6 @@ app.post('/ad-reward', async (req, res) => {
   // ad (postback row created after this ad-session token was issued, or
   // within 90s for tokenless legacy claims), the client claim is a
   // duplicate — never pay the same ad twice across the two paths.
-  const pbCredit = await supabase.from('ad_events').select('created_at')
-    .eq('telegram_id', telegram_id).eq('status', 'credited')
-    .like('reward_id', 'giga6309:%')
-    .order('created_at', { ascending: false }).limit(1);
   if (pbCredit.data && pbCredit.data.length) {
     const pbAt = new Date(pbCredit.data[0].created_at).getTime();
     if ((adTokenIat && pbAt >= adTokenIat) || (!adTokenIat && Date.now() - pbAt < 90000)) {
@@ -1223,7 +1221,7 @@ app.post('/ad-reward', async (req, res) => {
 
   // NEVER trust a client-sent amount — admin settings decide the reward.
   const credit = Math.round(Number(settings.reward_per_ad) * 100) / 100;
-  const ev = await insertEvent('ad_events', { telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' }, req, user);
+  const ev = await insertEvent('ad_events', { telegram_id, reward_id, amount: credit, provider: 'gigapub', status: 'credited' }, req, user, { country: { country: user.country || null, country_source: user.country ? 'user_fallback' : 'unknown' } });
   // Race safety: two identical requests in flight can both pass the
   // pre-check above; the DB unique constraint on reward_id then rejects
   // the second insert — that is a DUPLICATE, not a 500.
@@ -1234,8 +1232,11 @@ app.post('/ad-reward', async (req, res) => {
   const adj = await adjustBalance(telegram_id, credit, { totalAdsDelta: 1, touchLastSeen: true });
   if (!adj.ok) { console.error('ad-reward balance failed', telegram_id, reward_id, adj.error); return res.status(500).json({ credited: false, error: adj.error }); }
   const newTotal = adj.total_ads != null ? adj.total_ads : (user.total_ads || 0) + 1;
-  await payReferralCommission(user, credit, newTotal, settings);
-  return res.json({ credited: true, balance: adj.balance, total_ads: newTotal });
+  res.json({ credited: true, balance: adj.balance, total_ads: newTotal });
+  // Referral commission after the response: user balance already credited,
+  // claim->balance never waits on referrer bookkeeping.
+  payReferralCommission(user, credit, newTotal, settings).catch(function (e) { console.error('referral commission failed', telegram_id, e && e.message); });
+  return;
 });
 
 
@@ -1373,8 +1374,9 @@ app.post('/checkin', async (req, res) => {
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
-  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  const [cBlocked, dBlocked] = await Promise.all([countryBlocked(user, settings, req), deviceBlocked(req, user, settings)]);
+  if (cBlocked) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (dBlocked) return res.status(403).json({ credited: false, error: 'device_already_used' });
   const rewards = String(settings.checkin_rewards || '0.5,0.5,0.5,1,1,1.5,2').split(',').map(Number);
   const today = dhakaDateString();
   const yesterday = dhakaDateString(Date.now() - 86400000);
@@ -1431,8 +1433,9 @@ app.post('/missions/claim', async (req, res) => {
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
-  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  const [cBlocked, dBlocked] = await Promise.all([countryBlocked(user, settings, req), deviceBlocked(req, user, settings)]);
+  if (cBlocked) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (dBlocked) return res.status(403).json({ credited: false, error: 'device_already_used' });
   // Server-verified: count THIS user's completed ads today from ad_events.
   const dayStart = utcDayStart();
   const { count } = await supabase.from('ad_events').select('id', { count: 'exact', head: true }).eq('telegram_id', telegram_id).eq('status', 'credited').gte('created_at', dayStart);
@@ -1536,8 +1539,9 @@ app.post('/offerwall-reward', async (req, res) => {
   const user = await getOrCreateUser(telegram_id, null, req);
   if (!user) return res.status(500).json({ credited: false, error: 'user lookup failed' });
   if (user.banned) return res.status(403).json({ credited: false, error: 'account banned' });
-  if (await countryBlocked(user, settings, req)) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
-  if (await deviceBlocked(req, user, settings)) return res.status(403).json({ credited: false, error: 'device_already_used' });
+  const [cBlocked, dBlocked] = await Promise.all([countryBlocked(user, settings, req), deviceBlocked(req, user, settings)]);
+  if (cBlocked) return res.status(403).json({ credited: false, error: 'bd_not_allowed' });
+  if (dBlocked) return res.status(403).json({ credited: false, error: 'device_already_used' });
   const hashVerified = verifyMiniAppOfferHash(
     telegram_id, reward_id, amount, hash,
     String(settings.offerwall_project_id || GIGAPUB_MINIAPP_PROJECT_ID));

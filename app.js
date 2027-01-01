@@ -979,7 +979,7 @@
   var adInFlight = false;
   var adSettledAt = 0; // one click = one ad: ignore re-entry right after an ad settles
   function cooldownLeft() {
-    var wait = (CFG.adCooldownSeconds || 15) * 1000;
+    var wait = 0; // no client wait between ads; server enforces its interval
     var left = Math.ceil((state.lastAdAt + wait - Date.now()) / 1000);
     return left > 0 ? left : 0;
   }
@@ -1006,7 +1006,7 @@
   function tryWatchAd(msgId) {
     rollover();
     if (state.deviceConflict) { showMsg(msgId, '📱 এই ডিভাইসটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হয়েছে — এই অ্যাকাউন্টে রিওয়ার্ড যোগ হবে না। আগের অ্যাকাউন্টটি ব্যবহার করুন, অথবা সাপোর্টে জানান।', false); return; }
-    if (adInFlight || Date.now() - adSettledAt < 1000) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
+    if (adInFlight || Date.now() - adSettledAt < 250) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
     var cd = cooldownLeft();
     if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
     if (state.adsHour >= CFG.hourlyLimit) { showMsg(msgId, 'Hourly limit reached (50 ads/hour). Try next hour.', false); return; }
@@ -1075,13 +1075,13 @@
         if (unlocked) return; unlocked = true;
         adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
       }
-      // Unlock for the next ad as soon as the POST returns, cap 1s
-      // .
-      setTimeout(unlockAd, 1000);
+      // Unlock immediately: next tap never waits on the claim POST.
+      unlockAd();
+      prefetchAdToken(); // next ad's backend token ready in parallel
       function rollback() {
         if (!optimistic) { render(); return; }
         state.adsHour--; state.adsToday--; state.totalAds--;
-        state.balance = prevBalance;
+        state.balance = Math.round((state.balance - CFG.rewardPerAd) * 100) / 100;
         addTodayEarned(-CFG.rewardPerAd);
         save(); render();
       }
@@ -1155,7 +1155,6 @@
         document.head.appendChild(sc);
       } catch (e) {}
     }
-    var gigaRetried = false;
     function startGiga(attempt) {
       if (adDone) return;
       if (typeof window.showGiga === 'function') {
@@ -1170,16 +1169,9 @@
             p.then(function(){ clearTimeout(watchdog); onSuccess(); })
              .catch(function (e) {
                clearTimeout(watchdog);
-               // Fast rejection (<4s) = no ad was shown (no-fill/load
-               // fail), not a watched ad closed early: retry once so a
-               // single no-fill does not leave the user with no ad.
-               // The first call has fully settled, so this cannot show
-               // two ads for one click.
-               if (!gigaRetried && Date.now() - gigaStartedAt < 4000) {
-                 gigaRetried = true;
-                 setTimeout(function () { startGiga(0); }, 600);
-                 return;
-               }
+               // One tap = ONE showGiga call. No auto-retry: the SDK
+               // already tries its networks internally, and a second
+               // call here is what users saw as a second ad.
                onFail(String((e && e.message) || e || 'failed'));
              });
           } else { clearTimeout(watchdog); onFail('showGiga returned no promise'); }
@@ -1527,15 +1519,7 @@
     showMsg('phoneMsg', '📲 ফোন লগইন শীঘ্রই চালু হবে। এখন Telegram দিয়েই লগইন করুন।', true);
   });
 
-  // ---- cooldown ticker + init ----
-  var _cdShown = -1;
-  setInterval(function () {
-    if (document.hidden) return;
-    var cd = cooldownLeft();
-    if (cd === _cdShown) return; _cdShown = cd;
-    var line = document.getElementById('cooldownLine');
-    if (line) line.textContent = cd > 0 ? ('⏱ Next ad in ' + cd + 's') : '';
-  }, 1000);
+  // ---- init (no cooldown ticker: no visible timer, no polling) ----
   var support = document.getElementById('supportLine');
   if (support) support.textContent = supportUsername();
   var supBtn0 = document.getElementById('supportContactBtn');
