@@ -1006,7 +1006,7 @@
   function tryWatchAd(msgId) {
     rollover();
     if (state.deviceConflict) { showMsg(msgId, '📱 এই ডিভাইসটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হয়েছে — এই অ্যাকাউন্টে রিওয়ার্ড যোগ হবে না। আগের অ্যাকাউন্টটি ব্যবহার করুন, অথবা সাপোর্টে জানান।', false); return; }
-    if (adInFlight || Date.now() - adSettledAt < 250) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
+    if (adInFlight) { showMsg(msgId, 'An ad is already playing. Please wait.', false); return; }
     var cd = cooldownLeft();
     if (cd > 0) { showMsg(msgId, 'Please wait ' + cd + ' seconds before the next ad.', false); return; }
     if (state.adsHour >= CFG.hourlyLimit) { showMsg(msgId, 'Hourly limit reached (50 ads/hour). Try next hour.', false); return; }
@@ -1014,6 +1014,11 @@
 
     adInFlight = true;
     var adDone = false; // ignore duplicate SDK callbacks for this one click
+    var tapAt = Date.now();
+    var claimStarted = false; // backend reward request already sent
+    var claimTimer = null;
+    var adObserver = null;
+    var adOpened = false;
     var btns = [document.getElementById('watchAdBtn'), document.getElementById('watchAdBtn2')];
     var btnLabels = btns.map(function (b) { return b ? b.innerHTML : ''; });
     btns.forEach(function (b) { if (b) { b.disabled = true; b.classList.add('ad-busy'); b.innerHTML = 'অপেক্ষা করুন'; } });
@@ -1039,12 +1044,20 @@
     }
 
     function onSuccess() {
-      if (adDone) return; adDone = true; // one click = one reward path
+      // Ad finished/closed: if the early backend claim already went out
+      // (ad-open path below), just tidy the UI — never claim twice.
+      if (claimStarted) { hideAdBox(); adInFlight = false; adSettledAt = Date.now(); releaseAdBtns(); return; }
+      startClaim(true);
+    }
+    function startClaim(adEnded) {
+      if (claimStarted) return; claimStarted = true; // one click = one reward path
+      if (claimTimer) { clearTimeout(claimTimer); claimTimer = null; }
+      if (adObserver) { adObserver.disconnect(); adObserver = null; }
       // NO DOUBLE CREDIT: in connected mode the SERVER is the only one
       // that credits (idempotent on reward_id). The client used to credit
       // locally first AND call the server — that paid every ad twice.
       // Demo mode (no apiBase) keeps the local credit so Kamrul can test.
-      hideAdBox();
+      if (adEnded || !adOpened) hideAdBox();
       state.lastAdAt = Date.now();
       if (!CFG.apiBase) {
         adInFlight = false; adSettledAt = Date.now(); releaseAdBtns();
@@ -1129,6 +1142,9 @@
       });
     }
     function onFail(reason) {
+      if (claimStarted) { hideAdBox(); adInFlight = false; adSettledAt = Date.now(); releaseAdBtns(); return; }
+      if (claimTimer) { clearTimeout(claimTimer); claimTimer = null; }
+      if (adObserver) { adObserver.disconnect(); adObserver = null; }
       if (adDone) return; adDone = true;
       adInFlight = false; adSettledAt = Date.now();
       hideAdBox();
@@ -1186,6 +1202,33 @@
         onFail('ad not loaded — বিজ্ঞাপন এখন আসছে না, আবার চেষ্টা করুন');
       }
     }
+    // EARLY CLAIM (Kamrul 2027-01-02): the moment the ad actually OPENS
+    // on screen, the backend reward request is armed automatically —
+    // it fires as soon as the server eligibility window (3s from the
+    // ad-session token) is met, while the ad is still playing. The
+    // user never waits for the ad to end + processing afterwards.
+    // No ad opened (no-fill/fail) = timer cancelled in onFail, no reward.
+    function onAdOpened() {
+      if (adOpened || claimStarted) return; adOpened = true;
+      if (adObserver) { adObserver.disconnect(); adObserver = null; }
+      var waitMs = Math.max(0, tapAt + 3150 - Date.now());
+      claimTimer = setTimeout(function () { claimTimer = null; startClaim(); }, waitMs);
+    }
+    try {
+      var baseIframes = document.getElementsByTagName('iframe').length;
+      adObserver = new MutationObserver(function () {
+        // Ad SDK injects an iframe / fullscreen overlay when the ad opens.
+        if (document.getElementsByTagName('iframe').length > baseIframes) { onAdOpened(); return; }
+        var els = document.body ? document.body.children : [];
+        for (var i = els.length - 1; i >= 0; i--) {
+          var el = els[i];
+          if (!el || el.id === 'app' || el.tagName === 'SCRIPT') continue;
+          var r = el.getBoundingClientRect && el.getBoundingClientRect();
+          if (r && r.width >= window.innerWidth * 0.8 && r.height >= window.innerHeight * 0.5) { onAdOpened(); return; }
+        }
+      });
+      if (document.body) adObserver.observe(document.body, { childList: true, subtree: true });
+    } catch (e) { adObserver = null; }
     if (CFG.gigapubProjectId && CFG.gigapubProjectId.indexOf('YOUR_') !== 0) startGiga(0);
     else onFail('ad not configured');
   }
