@@ -616,9 +616,39 @@
     }).catch(function () {});
   }
   var bannerRendered='';
-  function fitBanner(f,slot){if(!slot||!f)return;var w=slot.clientWidth||320;var sc=Math.min(1,w/468);f.style.width='468px';f.style.height='60px';f.style.flex='0 0 auto';f.style.transform='scale('+sc+')';f.style.transformOrigin='top left';slot.style.height=Math.ceil(60*sc)+'px';slot.style.justifyContent='flex-start';var off=Math.max(0,(w-468*sc)/2);f.style.marginLeft=off+'px';}
-  window.addEventListener('resize',function(){var f=document.querySelector('.screen.active .banner-inner iframe');if(f)fitBanner(f,f.parentNode);});
-  function renderBanner(force){var slots=document.querySelectorAll('.banner-inner');if(!slots.length)return;var code=(CFG.bannerCode||'').trim();var active=document.querySelector('.screen.active .banner-inner');slots.forEach(function(s){if(s!==active){s.innerHTML='<span class="banner-empty">Banner Ad</span>';s.style.height='';}});if(!active)return;if(!CFG.bannerEnabled||!code){active.innerHTML='<span class="banner-empty">Banner Ad</span>';active.style.height='';bannerRendered='';return;}if(!force&&bannerRendered===code&&active.querySelector('iframe'))return;bannerRendered=code;active.innerHTML='';var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');f.setAttribute('scrolling','no');f.srcdoc='<!doctype html><html><head><meta name=viewport content="width=468,initial-scale=1"><style>html,body{margin:0;padding:0;width:468px;height:60px;overflow:hidden;background:#fff}</style></head><body>'+code+'</body></html>';active.appendChild(f);fitBanner(f,active);setTimeout(function(){fitBanner(f,active);},300);}
+  // GIGAPUB BANNER: banner slot-এ এখন শুধু Gigapub Display Banner চলবে
+  // (Adsterra সরানো হয়েছে, Kamrul 2027-01-02)। Admin-এর banner_code ঘরে
+  // Gigapub slot hash অথবা পুরো Get Code snippet পেস্ট করলেই হবে; hash না
+  // থাকলে slot পুরোপুরি লুকানো থাকে (ভাঙা/খালি box নয়)।
+  function gigapubBannerHash(code){
+    if(!code) return '';
+    var m=code.match(/data-giga-banner=["']([A-Za-z0-9_-]+)["']/);
+    if(m) return m[1];
+    m=code.match(/w\.gigapub\.tech\/b\/([A-Za-z0-9_-]+)\.js/);
+    if(m) return m[1];
+    if(/^[A-Za-z0-9_-]{8,64}$/.test(code)) return code;
+    return '';
+  }
+  function renderBanner(force){
+    var slots=document.querySelectorAll('.banner-inner');if(!slots.length)return;
+    var hash=gigapubBannerHash((CFG.bannerCode||'').trim());
+    var active=document.querySelector('.screen.active .banner-inner');
+    slots.forEach(function(s){
+      var wrap=s.closest('.banner-slot');
+      if(s!==active||!CFG.bannerEnabled||!hash){ if(wrap)wrap.style.display='none'; if(s!==active){s.innerHTML='';s.style.height='';} }
+      else if(wrap)wrap.style.display='';
+    });
+    if(!active)return;
+    if(!CFG.bannerEnabled||!hash){active.innerHTML='';active.style.height='';bannerRendered='';return;}
+    if(!force&&bannerRendered===hash&&active.querySelector('[data-giga-banner]'))return;
+    bannerRendered=hash;active.innerHTML='';active.style.height='';
+    var d=document.createElement('div');d.setAttribute('data-giga-banner',hash);
+    d.style.width='320px';d.style.maxWidth='100%';d.style.minHeight='50px';d.style.margin='0 auto';
+    var sc=document.createElement('script');sc.async=true;
+    sc.src='https://w.gigapub.tech/b/'+encodeURIComponent(hash)+'.js';
+    sc.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
+    active.appendChild(d);active.appendChild(sc);
+  }
   function applySettingsToUi() {
     var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
     var rl2 = document.getElementById('rewardLabel2'); if (rl2) rl2.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
