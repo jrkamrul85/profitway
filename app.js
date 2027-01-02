@@ -616,10 +616,16 @@
     }).catch(function () {});
   }
   var bannerRendered='';
-  // GIGAPUB BANNER: banner slot-এ এখন শুধু Gigapub Display Banner চলবে
-  // (Adsterra সরানো হয়েছে, Kamrul 2027-01-02)। Admin-এর banner_code ঘরে
-  // Gigapub slot hash অথবা পুরো Get Code snippet পেস্ট করলেই হবে; hash না
-  // থাকলে slot পুরোপুরি লুকানো থাকে (ভাঙা/খালি box নয়)।
+  // GIGAPUB BANNER (Kamrul 2027-01-02): আলাদা website/slot hash লাগবে না —
+  // already running project 6309-এর ad code দিয়েই banner বসবে, company-র
+  // নির্দেশ/permission আছে। Project 6309 SDK config-এ banner network (rB)
+  // আছে: RichAds TelegramAdsController, pubId 958457, appId 3959 — SDK
+  // নিজেই tg-ob.js load করে। Embedded banner: container div#html-element
+  // active screen-এর slot-এ রেখে controller initialize() করলেই ad ওই
+  // জায়গায় show হয় (RichAds docs: embedded banner = initialize +
+  // #html-element integration)। Admin-এ slot hash দিলে Display Banner
+  // পথটাও চলবে। Ad না এলে slot লুকানো থাকে, ভাঙা box নয়।
+  var gigaBannerInit=false, gigaBannerBox=null;
   function gigapubBannerHash(code){
     if(!code) return '';
     var m=code.match(/data-giga-banner=["']([A-Za-z0-9_-]+)["']/);
@@ -629,25 +635,57 @@
     if(/^[A-Za-z0-9_-]{8,64}$/.test(code)) return code;
     return '';
   }
+  function initEmbeddedGigaBanner(){
+    if(gigaBannerInit) return;
+    var tries=0;
+    (function waitSdk(){
+      if(typeof window.TelegramAdsController==='function'){
+        try{
+          var c=new window.TelegramAdsController();
+          c.initialize({pubId:'958457',appId:'3959'});
+          gigaBannerInit=true;
+        }catch(e){ /* SDK ready না হলে slot লুকানোই থাকবে */ }
+        return;
+      }
+      if(++tries<40) setTimeout(waitSdk,500);
+    })();
+  }
   function renderBanner(force){
     var slots=document.querySelectorAll('.banner-inner');if(!slots.length)return;
     var hash=gigapubBannerHash((CFG.bannerCode||'').trim());
     var active=document.querySelector('.screen.active .banner-inner');
     slots.forEach(function(s){
       var wrap=s.closest('.banner-slot');
-      if(s!==active||!CFG.bannerEnabled||!hash){ if(wrap)wrap.style.display='none'; if(s!==active){s.innerHTML='';s.style.height='';} }
+      if(s!==active||!CFG.bannerEnabled){ if(wrap)wrap.style.display='none'; }
       else if(wrap)wrap.style.display='';
     });
-    if(!active)return;
-    if(!CFG.bannerEnabled||!hash){active.innerHTML='';active.style.height='';bannerRendered='';return;}
-    if(!force&&bannerRendered===hash&&active.querySelector('[data-giga-banner]'))return;
-    bannerRendered=hash;active.innerHTML='';active.style.height='';
-    var d=document.createElement('div');d.setAttribute('data-giga-banner',hash);
-    d.style.width='320px';d.style.maxWidth='100%';d.style.minHeight='50px';d.style.margin='0 auto';
-    var sc=document.createElement('script');sc.async=true;
-    sc.src='https://w.gigapub.tech/b/'+encodeURIComponent(hash)+'.js';
-    sc.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
-    active.appendChild(d);active.appendChild(sc);
+    if(!active||!CFG.bannerEnabled)return;
+    if(hash){
+      if(!force&&bannerRendered===hash&&active.querySelector('[data-giga-banner]'))return;
+      bannerRendered=hash;active.innerHTML='';active.style.height='';
+      var d=document.createElement('div');d.setAttribute('data-giga-banner',hash);
+      d.style.width='320px';d.style.maxWidth='100%';d.style.minHeight='50px';d.style.margin='0 auto';
+      var sc=document.createElement('script');sc.async=true;
+      sc.src='https://w.gigapub.tech/b/'+encodeURIComponent(hash)+'.js';
+      sc.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
+      active.appendChild(d);active.appendChild(sc);
+      return;
+    }
+    // Embedded banner via existing project 6309 code (no slot hash needed)
+    if(!gigaBannerBox){
+      gigaBannerBox=document.createElement('div');
+      gigaBannerBox.id='html-element';
+      gigaBannerBox.style.width='100%';gigaBannerBox.style.minHeight='50px';
+    }
+    if(gigaBannerBox.parentNode!==active){active.innerHTML='';active.appendChild(gigaBannerBox);}
+    initEmbeddedGigaBanner();
+    // Ad fill না হলে খালি frame দেখাবে না
+    var wrap=active.closest('.banner-slot');
+    setTimeout(function(){
+      if(wrap&&active===document.querySelector('.screen.active .banner-inner')){
+        wrap.style.display=(gigaBannerBox&&gigaBannerBox.childNodes.length)?'':'none';
+      }
+    },6000);
   }
   function applySettingsToUi() {
     var rl = document.getElementById('rewardLabel'); if (rl) rl.textContent = '৳' + CFG.rewardPerAd.toFixed(2);
